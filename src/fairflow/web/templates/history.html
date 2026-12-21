@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% from "partials/form_field.html" import select_field %}
+{% block title %}History{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Allocation history</h1>
+</div>
+
+{% if not has_records %}
+<section class="card" id="history-empty">
+  <p>No allocation cycles have been committed yet, so there is no history.</p>
+  <p class="muted">Every farmer's under-service score is 0 until cycles are committed. <a href="/cycles">Go to Cycles</a> to run the first one.</p>
+</section>
+{% endif %}
+
+<section class="card" aria-labelledby="scores-heading">
+  <h2 id="scores-heading">Under-service scores</h2>
+  <p>A farmer's score is the network's mean satisfaction minus the farmer's own mean satisfaction, kept between 0 and 1. It uses the latest revision of each of the last {{ window }} committed cycles.
+  {% if considered %}
+  This page considers {{ considered | length }} {{ "cycle" if considered | length == 1 else "cycles" }}: {{ considered | join(", ") }}.
+  {% else %}
+  No cycles are considered yet.
+  {% endif %}
+  A higher score raises the farmer's priority in the next cycle.</p>
+  {% if score_rows %}
+  <figure class="chart-box">
+    {{ chart }}
+    <figcaption>Under-service score of each stored farmer. The table below shows the same values.</figcaption>
+  </figure>
+  <div class="table-wrap">
+    <table id="scores-table">
+      <caption>Scores of the stored farmers</caption>
+      <thead>
+        <tr>
+          <th scope="col">Farmer</th>
+          <th scope="col">Name</th>
+          <th scope="col" class="num">Under-service score</th>
+          <th scope="col" class="num">Mean satisfaction</th>
+          <th scope="col" class="num">Cycles with records</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in score_rows %}
+        <tr>
+          <td><a href="/farmers/{{ row.farmer_id }}">{{ row.farmer_id }}</a></td>
+          <td>{{ row.name }}</td>
+          <td class="num">{{ row.score | num(3) }}</td>
+          <td class="num">{% if row.mean_satisfaction is not none %}{{ row.mean_satisfaction | pct(1) }}{% else %}<span class="muted">no records</span>{% endif %}</td>
+          <td class="num">{{ row.cycles_with_records }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">No farmers are stored.</p>
+  {% endif %}
+</section>
+
+{% if has_records %}
+<section class="card" aria-labelledby="records-heading">
+  <h2 id="records-heading">Ledger records</h2>
+  <p>The ledger keeps every allocation record. Records are never changed or deleted; an outage adds a new revision of a cycle. Newest cycles are listed first.</p>
+  <form method="get" action="/history" class="history-filter form-grid">
+    {{ select_field("cycle", "Cycle", cycle_options, selected_cycle) }}
+    {{ select_field("farmer", "Farmer", farmer_options, selected_farmer) }}
+    <div class="form-actions">
+      <button type="submit" class="button">Filter</button>
+      {% if filtered %}<a class="button button-secondary" href="/history">Show all</a>{% endif %}
+    </div>
+  </form>
+  <p class="muted" id="records-count">Showing {{ records | length }} of {{ total_records }} records.</p>
+  {% if records %}
+  <div class="table-wrap">
+    <table id="records-table">
+      <caption>Allocation ledger records</caption>
+      <thead>
+        <tr>
+          <th scope="col">Cycle</th>
+          <th scope="col" class="num">Revision</th>
+          <th scope="col">Farmer</th>
+          <th scope="col" class="num">Demand</th>
+          <th scope="col" class="num">Essential</th>
+          <th scope="col" class="num">Allocated</th>
+          <th scope="col" class="num">Satisfaction</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for record in records %}
+        <tr>
+          <td><a href="/cycles/{{ record.cycle_id }}">{{ record.cycle_id }}</a></td>
+          <td class="num">{{ record.revision }}</td>
+          <td>{% if record.farmer_id in names %}<a href="/farmers/{{ record.farmer_id }}">{{ record.farmer_id }}</a> {{ names[record.farmer_id] }}{% else %}{{ record.farmer_id }} <span class="muted">(deleted)</span>{% endif %}</td>
+          <td class="num">{{ record.demand | m3 }}</td>
+          <td class="num">{{ record.essential | m3 }}</td>
+          <td class="num">{{ record.allocated | m3 }}</td>
+          <td class="num">{{ record.satisfaction | pct(1) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p id="records-none">No records match this filter.</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

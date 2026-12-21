@@ -9,18 +9,29 @@ description = "Fair, history-aware irrigation allocation and scheduling for smal
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "streamlit>=1.30",
-    "pandas>=2.0",
+    "fastapi>=0.110",
+    "uvicorn>=0.27",
+    "jinja2>=3.1",
+    "python-multipart>=0.0.9",
+    "itsdangerous>=2.1",
 ]
 
 [project.optional-dependencies]
 dev = [
     "pytest>=7.4",
     "hypothesis>=6.90",
+    "httpx>=0.27",
 ]
+
+[project.scripts]
+fairflow-admin = "fairflow.web.cli:admin_main"
+fairflow-web = "fairflow.web.cli:web_main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"fairflow.web" = ["templates/**/*", "static/**/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

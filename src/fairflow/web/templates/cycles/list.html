@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Cycles{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Allocation cycles</h1>
+</div>
+
+<section class="card">
+  <h2>Run a new cycle</h2>
+  {% if error %}
+  <p class="flash flash-error" role="alert" id="run-cycle-error">{{ error }}</p>
+  {% endif %}
+  {% if user %}
+  <p>Running a cycle divides the water available under the current <a href="/settings">settings</a> among the {{ farmer_count }} stored Farmer{{ "" if farmer_count == 1 else "s" }} and commits the result to the allocation history.</p>
+  <form method="post" action="/cycles" class="actions">
+    {% include "partials/csrf.html" %}
+    <button type="submit"{% if error %} aria-describedby="run-cycle-error"{% endif %}>Run cycle</button>
+  </form>
+  {% if farmer_count == 0 %}
+  <p class="muted">No Farmers are stored yet. <a href="/farmers">Add Farmers or load a simulated network</a> first.</p>
+  {% endif %}
+  {% else %}
+  <p class="muted">Committee members can run a new allocation cycle. <a href="{{ login_url }}">Sign in</a> to run one.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Committed cycles</h2>
+  {% if cycles %}
+  <div class="table-wrap">
+    <table>
+      <caption class="visually-hidden">Committed cycles, newest first</caption>
+      <thead>
+        <tr>
+          <th scope="col">Cycle</th>
+          <th scope="col">Committed at (UTC)</th>
+          <th scope="col">By</th>
+          <th scope="col" class="num">Farmers</th>
+          <th scope="col" class="num">Total demand</th>
+          <th scope="col" class="num">Total allocated</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for cycle in cycles %}
+        <tr>
+          <td><a href="/cycles/{{ cycle.cycle_id }}">{{ cycle.cycle_id }}</a></td>
+          <td>{{ cycle.committed_at }}</td>
+          <td>{{ cycle.committed_by }}</td>
+          <td class="num">{{ cycle.farmer_count }}</td>
+          <td class="num">{{ cycle.total_demand | m3 }}</td>
+          <td class="num">{{ cycle.total_allocated | m3 }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted" id="no-cycles">No cycles have been committed yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}{{ farmer.name }}{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>{{ farmer.name }} <span class="muted">({{ farmer.farmer_id }})</span></h1>
+  {% if user %}
+  <div class="actions">
+    <a class="button button-secondary" href="/farmers/{{ farmer.farmer_id }}/edit">Edit</a>
+    {% if farmer.stage != final_stage %}
+    <form method="post" action="/farmers/{{ farmer.farmer_id }}/advance-stage" class="inline-form">
+      {% include "partials/csrf.html" %}
+      <button type="submit" class="button button-secondary">Advance growth stage</button>
+    </form>
+    {% endif %}
+    <a class="button button-danger" href="/farmers/{{ farmer.farmer_id }}/delete">Delete</a>
+  </div>
+  {% endif %}
+</div>
+
+<div class="grid-2">
+  <section class="card">
+    <h2>Farm</h2>
+    <dl class="details">
+      <dt>Land area</dt><dd>{{ farmer.area_ha | num }} ha</dd>
+      <dt>Crop</dt><dd>{{ farmer.crop | capitalize }}</dd>
+      <dt>Growth stage</dt><dd>{{ stage_labels.get(farmer.stage, farmer.stage) }}{% if farmer.stage == final_stage %} <span class="muted">(final stage)</span>{% endif %}</dd>
+      <dt>Soil moisture</dt><dd>{{ farmer.soil_moisture | num }}</dd>
+      <dt>Position</dt><dd>{{ farmer.position | num }} <span class="muted">(0 head-end, 1 tail-end)</span></dd>
+      <dt>Conveyance efficiency</dt><dd>{{ farmer.conveyance_efficiency | num }}</dd>
+    </dl>
+  </section>
+  <section class="card">
+    <h2>Water need this cycle</h2>
+    <dl class="details">
+      <dt>Water_Demand</dt><dd>{{ demand.demand | m3 }}</dd>
+      <dt>Essential_Demand</dt><dd>{{ demand.essential | m3 }}</dd>
+      <dt>Urgency_Weight</dt><dd>{{ demand.urgency | num(1) }}</dd>
+      <dt>Under_Service_Score</dt><dd>{{ score | num }} <span class="muted">(over the last {{ cycles_considered }} cycle{{ "" if cycles_considered == 1 else "s" }})</span></dd>
+    </dl>
+    <p class="muted">Demands use the stored <a href="/settings">cycle settings</a>.</p>
+  </section>
+</div>
+
+<section class="card">
+  <h2>Latest allocation</h2>
+  {% if explanation_error %}
+  <p class="flash flash-error" role="alert">{{ explanation_error }}</p>
+  {% elif explanation %}
+  <p>From cycle <a href="/cycles/{{ explanation_cycle }}">{{ explanation_cycle }}</a>: {{ explanation.allocated | m3 }} allocated.</p>
+  <p class="explanation">{{ explanation.text }}</p>
+  {% else %}
+  <p>No committed cycle includes this Farmer yet.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Allocation_Ledger records</h2>
+  {% if records %}
+  <div class="table-wrap">
+    <table>
+      <caption>Ledger records of {{ farmer.name }}</caption>
+      <thead>
+        <tr>
+          <th scope="col">Cycle</th>
+          <th scope="col" class="num">Revision</th>
+          <th scope="col" class="num">Water_Demand</th>
+          <th scope="col" class="num">Essential_Demand</th>
+          <th scope="col" class="num">Allocated</th>
+          <th scope="col" class="num">Satisfaction</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for record in records %}
+        <tr>
+          <td>{{ record.cycle_id }}</td>
+          <td class="num">{{ record.revision }}</td>
+          <td class="num">{{ record.demand | m3 }}</td>
+          <td class="num">{{ record.essential | m3 }}</td>
+          <td class="num">{{ record.allocated | m3 }}</td>
+          <td class="num">{{ record.satisfaction | pct }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p>No ledger records yet.</p>
+  {% endif %}
+</section>
+
+<p><a href="/farmers">Back to Farmers</a></p>
+{% endblock %}

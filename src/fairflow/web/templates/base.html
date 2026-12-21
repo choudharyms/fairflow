@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}FairFlow{% endblock %} | FairFlow</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="/">
+        <img src="/static/favicon.svg" alt="" width="28" height="28">
+        <span>FairFlow</span>
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <ul>
+          {% for item in nav_items %}
+          <li><a href="{{ item.href }}"{% if item.key == nav %} aria-current="page"{% endif %}>{{ item.label }}</a></li>
+          {% endfor %}
+        </ul>
+      </nav>
+      <div class="user-area">
+        {% if user %}
+        <span class="user-name">Signed in as <strong>{{ user }}</strong></span>
+        <form method="post" action="/logout" class="inline-form">
+          {% include "partials/csrf.html" %}
+          <button type="submit" class="button button-secondary button-small">Sign out</button>
+        </form>
+        {% else %}
+        <a class="button button-small" href="{{ login_url }}">Sign in</a>
+        {% endif %}
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="container" tabindex="-1">
+    {% if flashes %}
+    <div class="flashes">
+      {% for message in flashes %}
+      <p class="flash flash-{{ message.kind }}" role="{{ 'alert' if message.kind == 'error' else 'status' }}">{{ message.message }}</p>
+      {% endfor %}
+    </div>
+    {% endif %}
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>FairFlow shares irrigation water fairly among farmers on one source. Supports SDG 2 (Zero Hunger) and SDG 6 (Clean Water and Sanitation).</p>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% from "partials/form_field.html" import field %}
+{% from "partials/comparison.html" import delta_m3, comparison_tables, scenario_explanation %}
+{% block title %}Shortage what-if for cycle {{ cycle_id }}{% endblock %}
+{% block content %}
+{% set number = {"inputmode": "decimal", "autocomplete": "off"} %}
+<div class="page-header">
+  <h1>Shortage what-if for cycle {{ cycle_id }}</h1>
+  <div class="actions">
+    <a class="button button-secondary" href="/cycles/{{ cycle_id }}">Back to cycle {{ cycle_id }}</a>
+    <a class="button button-secondary" href="/cycles/{{ cycle_id }}/outage">Simulate an outage</a>
+  </div>
+</div>
+<p class="muted">The cycle is planned again on a copy of the allocation history with reduced source limits. Nothing is stored. <a href="/scenarios">All scenarios</a></p>
+
+<section class="card" id="shortage-form">
+  <h2>Groundwater shortage</h2>
+  <p>Committed limits: Available_Water {{ snapshot.config.available_water | m3 }}, Extraction_Limit {{ snapshot.config.extraction_limit | m3 }}. Enter the cut to each as a percentage from 0 to 100. A blank cut counts as 0.</p>
+  <form method="get" action="/cycles/{{ cycle_id }}/shortage" class="form-stack" novalidate>
+    <div class="form-grid">
+      {{ field("available_pct", "Cut to Available_Water (%)", raw.get("available_pct", ""), errors.get("available_pct"), attrs=number) }}
+      {{ field("extraction_pct", "Cut to Extraction_Limit (%)", raw.get("extraction_pct", ""), errors.get("extraction_pct"), attrs=number) }}
+    </div>
+    <div class="form-actions">
+      <button type="submit">Run shortage</button>
+    </div>
+  </form>
+</section>
+
+{% if view %}
+{% if no_water %}
+<p class="flash flash-error" role="alert" id="no-water">No water is available after this shortage. Every Farmer receives 0 m³.</p>
+{% endif %}
+
+<div class="card-grid" id="shortage-summary">
+  <section class="card">
+    <h2>Reduced Capacity</h2>
+    <p class="stat" id="reduced-capacity">{{ capacity | m3 }}</p>
+    <p>Committed Capacity was {{ original_capacity | m3 }}. Limited by: <strong id="binding-constraint">{{ constraint_label }}</strong></p>
+  </section>
+  <section class="card">
+    <h2>Source limits</h2>
+    <dl class="details">
+      <dt>Available_Water</dt><dd id="reduced-available">{{ reduced_config.available_water | m3 }} <span class="muted">(was {{ original_config.available_water | m3 }})</span></dd>
+      <dt>Extraction_Limit</dt><dd id="reduced-extraction">{{ reduced_config.extraction_limit | m3 }} <span class="muted">(was {{ original_config.extraction_limit | m3 }})</span></dd>
+    </dl>
+  </section>
+  <section class="card">
+    <h2>Essential needs</h2>
+    <dl class="details">
+      <dt>Total essential demand</dt><dd>{{ total_essential | m3 }}</dd>
+      <dt>Total allocated</dt><dd>{{ total_allocated | m3 }}</dd>
+      <dt>Essential shortfall</dt><dd id="shortfall-total">{{ shortfall_total | m3 }}</dd>
+    </dl>
+  </section>
+</div>
+
+<section class="card" id="allocations">
+  <h2>Allocations under the shortage</h2>
+  <figure class="chart-box">
+    {{ allocation_chart }}
+    <figcaption>Allocated water per Farmer under the shortage: essential part and the part beyond it, against demand. The table below lists the same numbers.</figcaption>
+  </figure>
+  <div class="table-wrap">
+    <table id="allocation-table">
+      <caption class="visually-hidden">Allocation per Farmer under the shortage</caption>
+      <thead>
+        <tr>
+          <th scope="col">Farmer</th>
+          <th scope="col" class="num">Demand</th>
+          <th scope="col" class="num">Essential</th>
+          <th scope="col" class="num">Committed</th>
+          <th scope="col" class="num">Under shortage</th>
+          <th scope="col" class="num">Change</th>
+          <th scope="col" class="num">Essential shortfall</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr id="farmer-{{ row.farmer_id }}">
+          <th scope="row">
+            {% if row.exists %}<a href="/farmers/{{ row.farmer_id }}">{{ row.name }}</a>{% else %}{{ row.name }} <span class="muted">(removed)</span>{% endif %}
+            <span class="muted">{{ row.farmer_id }}</span>
+          </th>
+          <td class="num">{{ row.demand | m3 }}</td>
+          <td class="num">{{ row.essential | m3 }}</td>
+          <td class="num">{{ row.baseline | m3 }}</td>
+          <td class="num">{{ row.allocated | m3 }}</td>
+          <td class="num">{{ delta_m3(row.change) }}</td>
+          <td class="num{% if row.shortfall > 0 %} negative{% endif %}">{{ row.shortfall | m3 }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="muted">Essential shortfall is the essential demand that the reduced Capacity could not cover.</p>
+</section>
+
+{{ comparison_tables(metric_rows, comparison_rows) }}
+
+{{ scenario_explanation("/cycles/" ~ cycle_id ~ "/shortage", hidden, farmer_options, selected, selected_name, explanation) }}
+{% endif %}
+{% endblock %}

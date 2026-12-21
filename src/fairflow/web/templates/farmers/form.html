@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% from "partials/form_field.html" import field, select_field %}
+{% block title %}{% if farmer %}Edit {{ farmer.name }}{% else %}Add farmer{% endif %}{% endblock %}
+{% block content %}
+<div class="page-header">
+  {% if farmer %}
+  <h1>Edit {{ farmer.name }} ({{ farmer.farmer_id }})</h1>
+  {% else %}
+  <h1>Add farmer</h1>
+  {% endif %}
+</div>
+<section class="card">
+  {% if errors %}
+  <p class="flash flash-error" role="alert">Please correct the highlighted field{{ "s" if errors | length > 1 else "" }}. Nothing was saved.</p>
+  {% endif %}
+  <form method="post" action="{{ action }}" class="form-stack" novalidate>
+    {% include "partials/csrf.html" %}
+    <div class="form-grid">
+      {{ field("name", "Name", values.get("name"), errors.get("name"), attrs={"maxlength": "100", "autocomplete": "off"}) }}
+      {{ field("area_ha", "Land area (hectares)", values.get("area_ha"), errors.get("area_ha"), type="number", hint="Greater than 0.", attrs={"step": "any", "min": "0"}) }}
+      {{ select_field("crop", "Crop", [("", "Choose a crop")] + crop_options | list, values.get("crop"), errors.get("crop")) }}
+      {{ select_field("stage", "Growth stage", [("", "Choose a stage")] + stage_options | list, values.get("stage"), errors.get("stage")) }}
+      {{ field("soil_moisture", "Soil moisture", values.get("soil_moisture"), errors.get("soil_moisture"), type="number", hint="Fraction of root-zone water capacity, from 0 to 1.", attrs={"step": "any", "min": "0", "max": "1"}) }}
+      {{ field("position", "Position", values.get("position"), errors.get("position"), type="number", hint="0 is the head-end (closest to the source), 1 the tail-end.", attrs={"step": "any", "min": "0", "max": "1"}) }}
+      {{ field("conveyance_efficiency", "Conveyance efficiency", values.get("conveyance_efficiency"), errors.get("conveyance_efficiency"), type="number", hint="Fraction of released water that reaches the farm, above 0 and at most 1.", attrs={"step": "any", "min": "0", "max": "1"}) }}
+    </div>
+    <div class="form-actions">
+      <button type="submit" class="button">{% if farmer %}Save changes{% else %}Add farmer{% endif %}</button>
+      <a class="button button-secondary" href="{% if farmer %}/farmers/{{ farmer.farmer_id }}{% else %}/farmers{% endif %}">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

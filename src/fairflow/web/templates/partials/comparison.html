@@ -1,0 +1,131 @@
+{#
+  Scenario page macros. Import with:
+    {% from "partials/comparison.html" import delta_m3, delta_pct, comparison_tables, scenario_explanation %}
+
+  delta_m3(value) / delta_pct(value)
+    A signed change, marked "positive" or "negative" for colour. The route
+    passes values with rounding noise already set to 0.
+
+  comparison_tables(metric_rows, comparison_rows)
+    The per-metric and per-Farmer before/after/change tables.
+
+  scenario_explanation(action, hidden, farmer_options, selected, selected_name, explanation)
+    The explanation selector (a GET form that repeats the scenario values in
+    ``hidden`` so the scenario is kept) and the selected Farmer's explanation.
+#}
+{% from "partials/form_field.html" import select_field %}
+
+{% macro _sign_class(value) -%}
+  {%- if value > 0 %}positive{% elif value < 0 %}negative{% endif -%}
+{%- endmacro %}
+
+{% macro delta_m3(value) -%}
+<span class="{{ _sign_class(value) }}">{{ "+" if value > 0 else "" }}{{ value | m3 }}</span>
+{%- endmacro %}
+
+{% macro delta_pct(value) -%}
+<span class="{{ _sign_class(value) }}">{{ "+" if value > 0 else "" }}{{ value | pct(1) }}</span>
+{%- endmacro %}
+
+{% macro _metric_value(row, value) -%}
+  {%- if row.fraction %}{{ value | pct(1) }}{% else %}{{ value | num(3) }}{% endif -%}
+{%- endmacro %}
+
+{% macro comparison_tables(metric_rows, comparison_rows) -%}
+<section class="card" id="comparison">
+  <h2>Before and after</h2>
+  <p class="muted">"Before" is the committed cycle. "After" is this scenario. Changes are after minus before.</p>
+  <div class="table-wrap">
+    <table id="metric-comparison">
+      <caption>Network metrics</caption>
+      <thead>
+        <tr>
+          <th scope="col">Metric</th>
+          <th scope="col" class="num">Before</th>
+          <th scope="col" class="num">After</th>
+          <th scope="col" class="num">Change</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in metric_rows %}
+        <tr id="metric-{{ row.key }}">
+          <th scope="row">{{ row.label }}</th>
+          <td class="num">{{ _metric_value(row, row.before) }}</td>
+          <td class="num">{{ _metric_value(row, row.after) }}</td>
+          <td class="num">
+            {%- if row.fraction %}{{ delta_pct(row.delta) }}{% else %}<span class="{{ _sign_class(row.delta) }}">{{ "+" if row.delta > 0 else "" }}{{ row.delta | num(3) }}</span>{% endif -%}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="table-wrap">
+    <table id="farmer-comparison">
+      <caption>Allocation and satisfaction per Farmer</caption>
+      <thead>
+        <tr>
+          <th scope="col">Farmer</th>
+          <th scope="col" class="num">Allocated before</th>
+          <th scope="col" class="num">Allocated after</th>
+          <th scope="col" class="num">Change</th>
+          <th scope="col" class="num">Satisfaction before</th>
+          <th scope="col" class="num">Satisfaction after</th>
+          <th scope="col" class="num">Change</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in comparison_rows %}
+        <tr id="compare-{{ row.farmer_id }}">
+          <th scope="row">{{ row.name }} <span class="muted">{{ row.farmer_id }}</span></th>
+          <td class="num">{{ row.allocation_before | m3 }}</td>
+          <td class="num">{{ row.allocation_after | m3 }}</td>
+          <td class="num">{{ delta_m3(row.allocation_delta) }}</td>
+          <td class="num">{{ row.satisfaction_before | pct }}</td>
+          <td class="num">{{ row.satisfaction_after | pct }}</td>
+          <td class="num">{{ delta_pct(row.satisfaction_delta) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{%- endmacro %}
+
+{% macro scenario_explanation(action, hidden, farmer_options, selected, selected_name, explanation) -%}
+<section class="card" id="explanation">
+  <h2>Why each Farmer receives this volume</h2>
+  {% if farmer_options %}
+  <form method="get" action="{{ action }}#explanation" class="form-grid">
+    {% for name, value in hidden.items() %}
+    <input type="hidden" name="{{ name }}" value="{{ value }}">
+    {% endfor %}
+    {{ select_field("farmer", "Farmer", farmer_options, selected) }}
+    <div class="form-actions">
+      <button type="submit" class="button-secondary">Show explanation</button>
+    </div>
+  </form>
+  {% if explanation %}
+  <div class="explanation" id="explanation-{{ selected }}">
+    <h3>{{ selected_name }} ({{ selected }})</h3>
+    <p>{{ explanation.text }}</p>
+    <dl class="details">
+      <dt>Water demand</dt><dd>{{ explanation.demand | m3 }}</dd>
+      <dt>Essential demand</dt><dd>{{ explanation.essential | m3 }}</dd>
+      <dt>Crop urgency</dt><dd>{{ explanation.urgency | num(2) }}</dd>
+      <dt>Under-service score</dt><dd>{{ explanation.under_service | num(2) }} over {{ explanation.cycles_considered }} cycle{{ "" if explanation.cycles_considered == 1 else "s" }}</dd>
+      <dt>Priority weight</dt><dd>{{ explanation.priority | num(2) }}</dd>
+      <dt>Granted for essential demand</dt><dd>{{ explanation.essential_granted | m3 }}</dd>
+      <dt>Granted beyond it</dt><dd>{{ explanation.extra_granted | m3 }}</dd>
+      <dt>Allocated in this scenario</dt><dd>{{ explanation.allocated | m3 }}</dd>
+      {% if explanation.delta_vs_baseline is not none %}
+      <dt>Change from the committed cycle</dt><dd id="explanation-delta">{{ delta_m3(explanation.delta_vs_baseline if explanation.delta_vs_baseline | abs > 0.000001 else 0) }}</dd>
+      {% endif %}
+    </dl>
+  </div>
+  {% endif %}
+  {% else %}
+  <p class="muted">This cycle has no Farmers.</p>
+  {% endif %}
+</section>
+{%- endmacro %}

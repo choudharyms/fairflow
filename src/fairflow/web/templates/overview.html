@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Overview{% endblock %}
+{% block content %}
+<h1>Overview</h1>
+<p>FairFlow shares the water of one source fairly among the Farmers who use it. The figures below use the stored <a href="/settings">cycle settings</a>.</p>
+
+<div class="card-grid">
+  <section class="card">
+    <h2>Farmers</h2>
+    <p class="stat">{{ farmer_count }}</p>
+    <p>Farmers stored. <a href="/farmers">View Farmers</a></p>
+  </section>
+  <section class="card">
+    <h2>Total Water_Demand</h2>
+    <p class="stat">{{ total_demand | m3 }}</p>
+    <p>Needed by all Farmers in one cycle.</p>
+  </section>
+  <section class="card">
+    <h2>Capacity</h2>
+    <p class="stat">{{ capacity | m3 }}</p>
+    {% if binding == "demand_fully_met" %}
+    <p>Enough to meet all demand this cycle.</p>
+    {% else %}
+    <p>Limited by the {{ binding_label }}.</p>
+    {% endif %}
+    <p class="muted">Available_Water {{ limits["available_water"] | m3 }}, Extraction_Limit {{ limits["extraction_limit"] | m3 }}, Delivery_Capacity {{ limits["delivery_capacity"] | m3 }}.</p>
+  </section>
+</div>
+
+<section class="card">
+  <h2>Latest committed cycle</h2>
+  {% if cycle_error %}
+  <p class="flash flash-error" role="alert">{{ cycle_error }}</p>
+  {% elif latest_cycle_id %}
+  <dl class="details">
+    <dt>Cycle</dt><dd><a href="/cycles/{{ latest_cycle_id }}">{{ latest_cycle_id }}</a> ({{ cycle_count }} committed)</dd>
+    <dt>Fairness_Index</dt><dd>{{ fairness_index | num(3) }} <span class="muted">(1 means equal satisfaction for every Farmer)</span></dd>
+    <dt>Head_Tail_Gap</dt><dd>{{ head_tail_gap | num(3) }} <span class="muted">(head-end minus tail-end mean satisfaction)</span></dd>
+  </dl>
+  {% else %}
+  <p>No allocation cycle has been committed yet.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Next steps</h2>
+  <ul>
+    {% if farmer_count == 0 %}
+    <li><a href="/farmers">Add farmers</a> or load a simulated network of Farmers.</li>
+    {% elif not latest_cycle_id %}
+    <li><a href="/cycles">Run a cycle</a> to allocate water to the {{ farmer_count }} stored Farmers.</li>
+    {% else %}
+    <li><a href="/cycles/{{ latest_cycle_id }}">View the latest cycle</a> and why each Farmer received their water.</li>
+    <li><a href="/scenarios">Try a scenario</a> such as a power cut or a groundwater shortage.</li>
+    <li><a href="/cycles">Run a cycle</a> again to carry history into the next allocation.</li>
+    {% endif %}
+    <li><a href="/settings">Review the cycle settings</a>.</li>
+  </ul>
+</section>
+{% endblock %}
