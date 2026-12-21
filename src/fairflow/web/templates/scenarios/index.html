@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Scenarios{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>What-if scenarios</h1>
+</div>
+<p>Test a committed cycle against a power outage or a groundwater shortage. Scenarios run on a copy of the allocation history, so they change nothing that is stored, and anyone can run them.</p>
+
+<section class="card">
+  <h2>Choose a cycle</h2>
+  {% if cycles %}
+  <div class="table-wrap">
+    <table id="scenario-cycles">
+      <caption class="visually-hidden">Committed cycles, newest first, with scenario links</caption>
+      <thead>
+        <tr>
+          <th scope="col">Cycle</th>
+          <th scope="col">Committed at (UTC)</th>
+          <th scope="col" class="num">Farmers</th>
+          <th scope="col" class="num">Total allocated</th>
+          <th scope="col">Scenarios</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for cycle in cycles %}
+        <tr>
+          <td><a href="/cycles/{{ cycle.cycle_id }}">{{ cycle.cycle_id }}</a></td>
+          <td>{{ cycle.committed_at }}</td>
+          <td class="num">{{ cycle.farmer_count }}</td>
+          <td class="num">{{ cycle.total_allocated | m3 }}</td>
+          <td>
+            <a href="/cycles/{{ cycle.cycle_id }}/outage">Outage</a>
+            · <a href="/cycles/{{ cycle.cycle_id }}/shortage">Shortage</a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted" id="no-cycles">No cycles have been committed yet. Scenarios need a committed cycle to compare against. <a href="/cycles">Go to Cycles</a> to run one.</p>
+  {% endif %}
+</section>
+{% endblock %}

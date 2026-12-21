@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% from "partials/form_field.html" import select_field %}
+{% block title %}Cycle {{ cycle_id }}{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Cycle {{ cycle_id }}</h1>
+  <div class="actions">
+    <a class="button button-secondary" href="/cycles/{{ cycle_id }}/outage">Simulate an outage</a>
+    <a class="button button-secondary" href="/cycles/{{ cycle_id }}/shortage">Simulate a shortage</a>
+  </div>
+</div>
+<p class="muted">Committed {{ snapshot.committed_at }} (UTC) by {{ snapshot.committed_by }} for {{ rows | length }} Farmer{{ "" if rows | length == 1 else "s" }}. <a href="/cycles">All cycles</a></p>
+
+<div class="card-grid" id="cycle-summary">
+  <section class="card">
+    <h2>Capacity</h2>
+    <p class="stat">{{ capacity | m3 }}</p>
+    <p>Limited by: <strong id="binding-constraint">{{ constraint_label }}</strong></p>
+  </section>
+  <section class="card">
+    <h2>Water</h2>
+    <dl class="details">
+      <dt>Total demand</dt><dd>{{ total_demand | m3 }}</dd>
+      <dt>Total allocated</dt><dd>{{ total_allocated | m3 }}</dd>
+      <dt>Not scheduled</dt><dd>{{ unscheduled_total | m3 }}</dd>
+    </dl>
+  </section>
+  <section class="card">
+    <h2>Fairness</h2>
+    <dl class="details">
+      <dt>Fairness index</dt><dd>{{ fairness_index | num(3) }}</dd>
+      <dt>Head–tail gap</dt><dd>{% if head_tail_gap is not none %}{{ head_tail_gap | pct(1) }}{% else %}not available{% endif %}</dd>
+      <dt>History weighting</dt><dd>{% if history_boost > 0 %}on (boost {{ history_boost | num(1) }}){% else %}off{% endif %}</dd>
+    </dl>
+  </section>
+</div>
+
+<section class="card" id="allocations">
+  <h2>Allocations</h2>
+  <figure class="chart-box">
+    {{ allocation_chart }}
+    <figcaption>Allocated water per Farmer: essential part and the part beyond it, against demand. The table below lists the same numbers.</figcaption>
+  </figure>
+  <div class="table-wrap">
+    <table id="allocation-table">
+      <caption class="visually-hidden">Allocation per Farmer</caption>
+      <thead>
+        <tr>
+          <th scope="col">Farmer</th>
+          <th scope="col" class="num">Demand</th>
+          <th scope="col" class="num">Essential</th>
+          <th scope="col" class="num">Priority</th>
+          <th scope="col" class="num">Allocated</th>
+          <th scope="col" class="num">Satisfaction</th>
+          <th scope="col" class="num">Not scheduled</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr id="farmer-{{ row.farmer_id }}">
+          <th scope="row">
+            {% if row.exists %}<a href="/farmers/{{ row.farmer_id }}">{{ row.name }}</a>{% else %}{{ row.name }} <span class="muted">(removed)</span>{% endif %}
+            <span class="muted">{{ row.farmer_id }}</span>
+          </th>
+          <td class="num">{{ row.demand | m3 }}</td>
+          <td class="num">{{ row.essential | m3 }}</td>
+          <td class="num">{{ row.priority | num(2) }}</td>
+          <td class="num">{{ row.allocated | m3 }}</td>
+          <td class="num">{{ row.satisfaction | pct }}</td>
+          <td class="num">{{ row.unscheduled | m3 }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card" id="schedule">
+  <h2>Irrigation timeline</h2>
+  <figure class="chart-box">
+    {{ timeline_chart }}
+    <figcaption>Pump time slots per Farmer inside the power windows. The table below lists every slot.</figcaption>
+  </figure>
+  {% if slots %}
+  <div class="table-wrap">
+    <table id="slot-table">
+      <caption class="visually-hidden">Irrigation time slots in order of start time</caption>
+      <thead>
+        <tr>
+          <th scope="col">Farmer</th>
+          <th scope="col">Start</th>
+          <th scope="col">End</th>
+          <th scope="col" class="num">Volume</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for slot in slots %}
+        <tr>
+          <td>{{ slot.name }} <span class="muted">{{ slot.farmer_id }}</span></td>
+          <td>{{ slot.start }}</td>
+          <td>{{ slot.end }}</td>
+          <td class="num">{{ slot.volume | m3 }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">No time slots were scheduled in this cycle.</p>
+  {% endif %}
+</section>
+
+<section class="card" id="explanation">
+  <h2>Why each Farmer received this volume</h2>
+  {% if farmer_options %}
+  <form method="get" action="/cycles/{{ cycle_id }}#explanation" class="form-grid">
+    {{ select_field("farmer", "Farmer", farmer_options, selected) }}
+    <div class="form-actions">
+      <button type="submit" class="button-secondary">Show explanation</button>
+    </div>
+  </form>
+  {% if explanation %}
+  <div class="explanation" id="explanation-{{ selected }}">
+    <h3>{{ selected_name }} ({{ selected }})</h3>
+    <p>{{ explanation.text }}</p>
+    <dl class="details">
+      <dt>Water demand</dt><dd>{{ explanation.demand | m3 }}</dd>
+      <dt>Essential demand</dt><dd>{{ explanation.essential | m3 }}</dd>
+      <dt>Crop urgency</dt><dd>{{ explanation.urgency | num(2) }}</dd>
+      <dt>Under-service score</dt><dd>{{ explanation.under_service | num(2) }} over {{ explanation.cycles_considered }} cycle{{ "" if explanation.cycles_considered == 1 else "s" }}</dd>
+      <dt>Priority weight</dt><dd>{{ explanation.priority | num(2) }}</dd>
+      <dt>Granted for essential demand</dt><dd>{{ explanation.essential_granted | m3 }}</dd>
+      <dt>Granted beyond it</dt><dd>{{ explanation.extra_granted | m3 }}</dd>
+      <dt>Allocated</dt><dd>{{ explanation.allocated | m3 }}</dd>
+    </dl>
+  </div>
+  {% endif %}
+  {% else %}
+  <p class="muted">This cycle has no Farmers.</p>
+  {% endif %}
+</section>
+{% endblock %}

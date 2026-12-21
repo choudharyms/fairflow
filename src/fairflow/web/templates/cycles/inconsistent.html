@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Cycle {{ cycle_id }} is inconsistent{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>Cycle {{ cycle_id }} cannot be shown</h1>
+  <p class="flash flash-error" role="alert">The stored cycle is inconsistent: {{ message }}.</p>
+  <p>FairFlow rebuilds every committed cycle from its saved snapshot and checks the result against the allocation history. The check failed for this cycle, so no figures are shown rather than wrong ones. Tell the system administrator.</p>
+  <p><a class="button button-secondary" href="/cycles">Back to cycles</a></p>
+</section>
+{% endblock %}

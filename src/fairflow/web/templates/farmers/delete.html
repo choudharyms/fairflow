@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Delete {{ farmer.name }}{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>Delete {{ farmer.name }} ({{ farmer.farmer_id }})?</h1>
+  <p>This removes {{ farmer.name }} from the stored Farmers, so later allocation cycles exclude this Farmer. Committed cycles and ledger records keep their history, and the identifier {{ farmer.farmer_id }} is never given to another Farmer.</p>
+  <form method="post" action="/farmers/{{ farmer.farmer_id }}/delete" class="form-stack">
+    {% include "partials/csrf.html" %}
+    <div class="form-actions">
+      <button type="submit" class="button button-danger">Delete {{ farmer.name }}</button>
+      <a class="button button-secondary" href="/farmers/{{ farmer.farmer_id }}">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

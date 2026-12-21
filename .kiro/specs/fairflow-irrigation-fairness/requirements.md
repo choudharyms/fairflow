@@ -4,7 +4,7 @@
 
 FairFlow is a simulation-driven irrigation management platform for smallholder farmers who share a community borewell, micro-reservoir, or rotational canal. It computes each farmer's water demand, allocates a limited shared water supply fairly, remembers past allocations so that under-served farmers receive priority, schedules pumping inside the hours when electricity is available, and lets users simulate power outages and groundwater shortages. Every decision can be compared before and after a scenario and explained in plain language.
 
-The implementation is a Python 3.11 library with a Streamlit dashboard. It is verified by an automated pytest and Hypothesis test suite. FairFlow supports SDG 2 (Zero Hunger) and SDG 6 (Clean Water and Sanitation).
+The implementation is a Python 3.11 library with a multi-page web application served by FastAPI. The web application stores Farmers, settings, allocation history, and user accounts in a SQLite database. Anyone can view the pages, and signed-in water committee members can add, edit, and delete Farmer records and run allocation cycles. It is verified by an automated pytest and Hypothesis test suite. FairFlow supports SDG 2 (Zero Hunger) and SDG 6 (Clean Water and Sanitation).
 
 ## Glossary
 
@@ -42,7 +42,11 @@ The implementation is a Python 3.11 library with a Streamlit dashboard. It is ve
 - **Scenario_Simulator**: The component that applies Outages and groundwater shortages and recomputes allocations and schedules.
 - **Comparison_Engine**: The component that computes metrics and before-and-after differences.
 - **Explainer**: The component that produces human-readable reasons for each allocation.
-- **Dashboard**: The Streamlit user interface of FairFlow.
+- **Web_App**: The FastAPI web application of FairFlow, made of server-rendered HTML pages opened in a browser.
+- **Data_Store**: The SQLite database in which the Web_App keeps Farmers, the Cycle_Config, the Allocation_Ledger, Cycle_Snapshots, and user accounts.
+- **Cycle_Snapshot**: The stored copy of the Farmers, Cycle_Config, and history weighting used when an Allocation_Cycle was committed.
+- **Committee_Member**: A user with an account who has signed in to the Web_App and may change stored data.
+- **Visitor**: A user of the Web_App who has not signed in.
 - **Test_Suite**: The automated pytest and Hypothesis tests of FairFlow.
 
 ## Requirements
@@ -202,19 +206,27 @@ The implementation is a Python 3.11 library with a Streamlit dashboard. It is ve
 6. WHEN an allocation is produced under an Outage or shortage scenario, THE Explainer SHALL state in each explanation the change in that Farmer's allocation relative to the baseline.
 7. THE Explainer SHALL produce identical explanations for identical inputs.
 
-### Requirement 11: Dashboard
+### Requirement 11: Web Application
 
-**User Story:** As a demonstration user, I want an interactive dashboard, so that I can run scenarios, compare results, and read explanations without writing code.
+**User Story:** As a water committee member, I want a multi-page web application that I open in a browser, so that I can manage farmers, run allocation cycles, and review results without writing code.
 
 #### Acceptance Criteria
 
-1. WHEN the Dashboard starts, THE Dashboard SHALL display a table of the simulated Farmers with their land area, crop, Growth_Stage, Position, and Water_Demand.
-2. WHEN a user runs the baseline allocation, THE Dashboard SHALL display each Farmer's allocation and the irrigation time slots on a timeline.
-3. WHEN a user sets an Outage interval and runs it, THE Dashboard SHALL display the revised time slots and the before-and-after comparison.
-4. WHEN a user sets shortage percentages and runs them, THE Dashboard SHALL display the revised allocations and the before-and-after comparison.
-5. WHEN a user selects a Farmer, THE Dashboard SHALL display that Farmer's explanation.
-6. WHEN a user opens the history view, THE Dashboard SHALL display the Allocation_Ledger records and each Farmer's Under_Service_Score.
-7. IF a user enters an invalid scenario input, THEN THE Dashboard SHALL display the validation error message and keep the previously displayed results.
+1. WHEN the Web_App is running, THE Web_App SHALL serve the pages Overview, Farmers, Cycles, Scenarios, History, and Settings, each reachable at its own URL and linked from a navigation bar shown on every page.
+2. WHEN a user opens the Overview page, THE Web_App SHALL display the Farmer count, total Water_Demand, Capacity under the stored Cycle_Config, and, when at least one Allocation_Cycle has been committed, the Fairness_Index and Head_Tail_Gap of the latest committed cycle.
+3. WHEN a user opens the Farmers page, THE Web_App SHALL display a table of the stored Farmers with name, land area, crop, Growth_Stage, Position, and Water_Demand.
+4. WHEN a user opens a Farmer's detail page, THE Web_App SHALL display that Farmer's stored fields, Water_Demand, Essential_Demand, Allocation_Ledger records, Under_Service_Score, and the explanation of that Farmer's allocation in the latest committed cycle that includes the Farmer.
+5. WHEN a Committee_Member runs an Allocation_Cycle from the Cycles page, THE Web_App SHALL commit the cycle to the Allocation_Ledger and display each Farmer's allocation as a chart and a table and the irrigation time slots on a timeline.
+6. WHEN a user opens a committed cycle, THE Web_App SHALL display the allocations, time slots, and binding constraint that were committed for that cycle.
+7. WHEN a user sets one or more Outage intervals for a committed cycle and runs them, THE Web_App SHALL display the revised time slots, the revised allocations, and the before-and-after comparison, and SHALL leave the Data_Store unchanged.
+8. WHEN a user sets shortage percentages for a committed cycle and runs them, THE Web_App SHALL display the revised allocations, each Farmer's Essential_Demand shortfall, and the before-and-after comparison, and SHALL leave the Data_Store unchanged.
+9. WHEN a scenario result is displayed, THE Web_App SHALL let the user view each Farmer's explanation, including the change relative to the committed cycle.
+10. WHEN a user opens the History page, THE Web_App SHALL display the Allocation_Ledger records and each Farmer's Under_Service_Score.
+11. IF a user submits a form containing an invalid value, THEN THE Web_App SHALL display the form again with the values the user entered and the validation message next to the invalid field, and SHALL leave the Data_Store unchanged.
+12. IF a user requests a Farmer or cycle that does not exist, THEN THE Web_App SHALL respond with a not-found page and HTTP status 404.
+13. THE Web_App SHALL render every page with a shared layout and stylesheet that remains usable at viewport widths from 360 to 1920 pixels without horizontal scrolling of the page body.
+14. THE Web_App SHALL serve all stylesheets, scripts, and charts from the application itself, so that every page works without internet access.
+15. THE Web_App SHALL provide every function of the pages through standard HTML links and forms, so that no page requires JavaScript.
 
 ### Requirement 12: Automated Fairness Testing
 
@@ -229,6 +241,8 @@ The implementation is a Python 3.11 library with a Streamlit dashboard. It is ve
 5. THE Test_Suite SHALL run each property-based test with at least 100 generated cases.
 6. IF a property-based test fails, THEN THE Test_Suite SHALL report the generated input that caused the failure so that it can be reproduced.
 7. WHEN a user runs the pytest command from the project root, THE Test_Suite SHALL execute all tests without further setup beyond installing the declared dependencies.
+8. THE Test_Suite SHALL include HTTP tests of the Web_App that cover every page, Farmer record management, sign-in and sign-out, access control for Visitors, and rejection of requests without a valid anti-forgery token.
+9. THE Test_Suite SHALL run Web_App tests against a temporary Data_Store, so that tests never read or modify the user's database file.
 
 ### Requirement 13: Cycle Configuration
 
@@ -239,3 +253,59 @@ The implementation is a Python 3.11 library with a Streamlit dashboard. It is ve
 1. THE FairFlow SHALL accept a Cycle_Config containing cycle length in days, reference evapotranspiration in millimetres per day, Available_Water, Extraction_Limit, pump rate in cubic metres per hour, and a list of Power_Windows.
 2. IF a Cycle_Config contains a negative Available_Water, Extraction_Limit, or pump rate, THEN THE FairFlow SHALL return a validation error that names the invalid field.
 3. WHEN no Cycle_Config is provided, THE FairFlow SHALL use a documented default Cycle_Config that yields a Capacity below total Water_Demand for the default simulated Farmer_Network.
+4. WHEN a Committee_Member saves the Settings page with valid values, THE Web_App SHALL store the Cycle_Config in the Data_Store and use it for every later Allocation_Cycle and for the demands shown on every page.
+5. THE Web_App SHALL let a Committee_Member enter Power_Windows on the Settings page as daily start and end times in hours and minutes, and SHALL repeat them on every day of the Allocation_Cycle.
+6. IF a Committee_Member saves the Settings page with a value rejected by criterion 2 or by Requirement 6.10, THEN THE Web_App SHALL keep the previously stored Cycle_Config and display the validation message next to the invalid field.
+
+### Requirement 14: Farmer Record Management
+
+**User Story:** As a water committee member, I want to add, edit, and delete farmer records in the browser, so that the network matches the farmers who actually share the water source.
+
+#### Acceptance Criteria
+
+1. WHEN a Committee_Member submits the add-farmer form with valid values, THE Web_App SHALL store a new Farmer with a system-assigned unique identifier and show the Farmer on the Farmers page.
+2. WHEN a Committee_Member submits the edit form of an existing Farmer with valid values, THE Web_App SHALL replace that Farmer's stored name, land area, crop, Growth_Stage, Soil_Moisture, Position, and Conveyance_Efficiency and leave the identifier unchanged.
+3. IF an add or edit form contains a value that the Farm_Registry rejects under Requirement 2, THEN THE Web_App SHALL store nothing, leave the existing Farmer unchanged, and display the message next to the field named in the error.
+4. WHEN a Committee_Member requests deletion of a Farmer, THE Web_App SHALL display a confirmation page that names the Farmer before deleting anything.
+5. WHEN a Committee_Member confirms deletion of a Farmer, THE Web_App SHALL remove that Farmer from the stored Farmers so that later Allocation_Cycles exclude the Farmer.
+6. THE Web_App SHALL never assign the identifier of a deleted Farmer to another Farmer.
+7. WHEN a Farmer is added, edited, or deleted, THE Web_App SHALL leave every stored Allocation_Ledger record and Cycle_Snapshot unchanged and apply the change from the next Allocation_Cycle.
+8. WHEN a Committee_Member advances a Farmer's Growth_Stage from the Farmer's detail page, THE Web_App SHALL apply Requirements 2.6 and 2.7 and store the result.
+9. WHEN the Data_Store contains no Farmers, THE Web_App SHALL let a Committee_Member load a simulated Farmer_Network from a seed and a farmer count, generated under Requirement 1.
+10. IF a Committee_Member requests loading a simulated Farmer_Network while Farmers are stored, THEN THE Web_App SHALL reject the request and leave the stored Farmers unchanged.
+11. IF a Committee_Member runs an Allocation_Cycle while no Farmers are stored, THEN THE Web_App SHALL display a validation error and commit no cycle.
+
+### Requirement 15: Data Persistence
+
+**User Story:** As a water committee member, I want farmer records and allocation history to survive a restart, so that history-based priority keeps working across seasons.
+
+#### Acceptance Criteria
+
+1. THE Web_App SHALL store Farmers, the Cycle_Config, Allocation_Ledger records, Cycle_Snapshots, and user accounts in one SQLite Data_Store file whose path is set by configuration and defaults to `fairflow.db` in the working directory.
+2. WHEN the Web_App starts with a Data_Store path that does not exist, THE Web_App SHALL create the Data_Store with an empty Farmer list, no ledger records, no accounts, and the default Cycle_Config.
+3. WHEN the Web_App is restarted with the same Data_Store, THE Web_App SHALL show the same Farmers, Cycle_Config, ledger records, and committed cycles as before the restart.
+4. WHEN an operation that changes the Data_Store fails, THE Web_App SHALL leave the Data_Store exactly as it was before the operation.
+5. THE Web_App SHALL only append Allocation_Ledger records to the Data_Store and SHALL never update or delete a stored ledger record.
+6. WHEN an Allocation_Cycle is committed, THE Web_App SHALL store its Cycle_Snapshot together with its ledger records and assign it the next sequential cycle identifier.
+7. WHEN a committed cycle is displayed, THE Web_App SHALL rebuild its allocations and time slots from its Cycle_Snapshot and the ledger records of the cycles committed before it, so that the rebuilt allocations equal the stored ledger records within 1e-6 cubic metres.
+8. IF the Data_Store has a schema version that the Web_App does not support, THEN THE Web_App SHALL refuse to start and report the unsupported version.
+9. THE Web_App SHALL pass every value from user input to the Data_Store as a query parameter and never as part of the SQL text.
+
+### Requirement 16: User Authentication
+
+**User Story:** As a water committee member, I want only signed-in committee members to change records, so that farmers can view the plan but cannot alter allocations or each other's data.
+
+#### Acceptance Criteria
+
+1. THE Web_App SHALL let a Visitor view the Overview, Farmers, Farmer detail, Cycles, committed cycle, History, and Settings pages and run what-if scenarios without signing in.
+2. THE Web_App SHALL require a signed-in Committee_Member to add, edit, or delete a Farmer, advance a Growth_Stage, load a simulated Farmer_Network, run an Allocation_Cycle, or save the Settings page.
+3. IF a Visitor requests an action that requires a Committee_Member, THEN THE Web_App SHALL redirect the Visitor to the sign-in page and leave the Data_Store unchanged.
+4. WHEN a user submits a username and password that match a stored account, THE Web_App SHALL start a session and redirect the user to the page they requested.
+5. IF a user submits a username and password that do not match a stored account, THEN THE Web_App SHALL display the same error message whether or not the username exists and start no session.
+6. THE Web_App SHALL store each password only as a salted hash produced by a memory-hard key derivation function and never store or log the password itself.
+7. WHEN a Committee_Member signs out, THE Web_App SHALL end the session so that later requests are treated as coming from a Visitor.
+8. THE Web_App SHALL end every session at most 8 hours after sign-in.
+9. IF a request that changes the Data_Store or the session arrives without a valid anti-forgery token for the current session, THEN THE Web_App SHALL reject the request with HTTP status 403 and leave the Data_Store unchanged.
+10. THE Web_App SHALL sign session cookies with a secret key read from configuration, mark them HttpOnly and SameSite=Lax, and mark them Secure when HTTPS-only mode is configured.
+11. WHEN the account creation command is run with a username and a password of at least 8 characters, THE FairFlow SHALL store a new Committee_Member account.
+12. IF the account creation command is run with a username that already exists or a password shorter than 8 characters, THEN THE FairFlow SHALL report the error and store no account.

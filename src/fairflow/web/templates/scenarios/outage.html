@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% from "partials/form_field.html" import field %}
+{% from "partials/comparison.html" import delta_m3, comparison_tables, scenario_explanation %}
+{% block title %}Outage what-if for cycle {{ cycle_id }}{% endblock %}
+{% block content %}
+{% set number = {"inputmode": "decimal", "autocomplete": "off"} %}
+<div class="page-header">
+  <h1>Outage what-if for cycle {{ cycle_id }}</h1>
+  <div class="actions">
+    <a class="button button-secondary" href="/cycles/{{ cycle_id }}">Back to cycle {{ cycle_id }}</a>
+    <a class="button button-secondary" href="/cycles/{{ cycle_id }}/shortage">Simulate a shortage</a>
+  </div>
+</div>
+<p class="muted">The outage is applied to a copy of the committed cycle. Nothing is stored. <a href="/scenarios">All scenarios</a></p>
+
+<section class="card" id="outage-form">
+  <h2>Power cut</h2>
+  <p>Enter each outage in hours from the start of the cycle. The cycle lasts {{ cycle_hours | num(0) }} hours. Hour 24 is midnight at the end of day 1.</p>
+  {% if daily_windows %}
+  <p class="field-hint" id="windows-hint">Power is available every day during
+    {% for w in daily_windows %}{{ w.clock }} (hours {{ w.hours }} on day 1){{ ", " if not loop.last else "." }}{% endfor %}
+  </p>
+  {% else %}
+  <p class="field-hint" id="windows-hint">This cycle has no power windows.</p>
+  {% endif %}
+  <form method="get" action="/cycles/{{ cycle_id }}/outage" class="form-stack" novalidate>
+    <fieldset>
+      <legend>Outage</legend>
+      <div class="form-grid">
+        {{ field("start", "Start (hours)", raw.get("start", ""), errors.get("start"), attrs=number) }}
+        {{ field("end", "End (hours)", raw.get("end", ""), errors.get("end"), attrs=number) }}
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Second outage (optional)</legend>
+      <div class="form-grid">
+        {{ field("start2", "Start (hours)", raw.get("start2", ""), errors.get("start2"), attrs=number) }}
+        {{ field("end2", "End (hours)", raw.get("end2", ""), errors.get("end2"), attrs=number) }}
+      </div>
+    </fieldset>
+    <div class="form-actions">
+      <button type="submit">Run outage</button>
+    </div>
+  </form>
+</section>
+
+{% if view and not view.changed %}
+<p class="flash" role="status" id="no-change">This outage overlaps no pump slot, so nothing changes.</p>
+{% endif %}
+
+{% if view and view.changed %}
+<div class="card-grid" id="outage-summary">
+  <section class="card">
+    <h2>Delivered before the cut</h2>
+    <p class="stat">{{ delivered_total | m3 }}</p>
+    <p>{{ applied }} outage{{ "" if applied == 1 else "s" }} applied: {% for o in outages %}{{ o.start }} to {{ o.end }}{{ "; " if not loop.last else "" }}{% endfor %}.</p>
+  </section>
+  <section class="card">
+    <h2>Revised Capacity</h2>
+    <p class="stat">{{ revised_capacity | m3 }}</p>
+    <p>Water left to share after the outage, from an original Capacity of {{ original_capacity | m3 }}. Limited by: <strong id="binding-constraint">{{ constraint_label }}</strong></p>
+  </section>
+  <section class="card">
+    <h2>Final allocation</h2>
+    <dl class="details">
+      <dt>Committed cycle</dt><dd>{{ baseline_total | m3 }}</dd>
+      <dt>After the outage</dt><dd id="final-total">{{ final_total | m3 }}</dd>
+      <dt>Not scheduled</dt><dd>{{ unscheduled_total | m3 }}</dd>
+      <dt>Ledger revision</dt><dd id="revision">{{ revision }}</dd>
+    </dl>
+  </section>
+</div>
+
+<section class="card" id="schedule">
+  <h2>Revised irrigation timeline</h2>
+  <figure class="chart-box">
+    {{ timeline_chart }}
+    <figcaption>Pump slots after the outage. Red shading marks the outage. Slots before the outage start were already delivered. The table below lists every slot.</figcaption>
+  </figure>
+  {% if slots %}
+  <div class="table-wrap">
+    <table id="slot-table">
+      <caption class="visually-hidden">Revised irrigation time slots in order of start time</caption>
+      <thead>
+        <tr>
+          <th scope="col">Farmer</th>
+          <th scope="col">Start</th>
+          <th scope="col">End</th>
+          <th scope="col" class="num">Volume</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for slot in slots %}
+        <tr>
+          <td>{{ slot.name }} <span class="muted">{{ slot.farmer_id }}</span></td>
+          <td>{{ slot.start }}</td>
+          <td>{{ slot.end }}</td>
+          <td class="num">{{ slot.volume | m3 }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">No pump slots remain after this outage.</p>
+  {% endif %}
+</section>
+
+<section class="card" id="allocations">
+  <h2>Revised allocations</h2>
+  <div class="table-wrap">
+    <table id="allocation-table">
+      <caption class="visually-hidden">Allocation per Farmer before and after the outage</caption>
+      <thead>
+        <tr>
+          <th scope="col">Farmer</th>
+          <th scope="col" class="num">Committed</th>
+          <th scope="col" class="num">Delivered</th>
+          <th scope="col" class="num">Revised</th>
+          <th scope="col" class="num">Final</th>
+          <th scope="col" class="num">Change</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr id="farmer-{{ row.farmer_id }}">
+          <th scope="row">
+            {% if row.exists %}<a href="/farmers/{{ row.farmer_id }}">{{ row.name }}</a>{% else %}{{ row.name }} <span class="muted">(removed)</span>{% endif %}
+            <span class="muted">{{ row.farmer_id }}</span>
+          </th>
+          <td class="num">{{ row.original | m3 }}</td>
+          <td class="num">{{ row.delivered | m3 }}</td>
+          <td class="num">{{ row.revised | m3 }}</td>
+          <td class="num">{{ row.final | m3 }}</td>
+          <td class="num">{{ delta_m3(row.change) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="muted">Final = delivered before the outage + revised allocation after it.</p>
+</section>
+
+{{ comparison_tables(metric_rows, comparison_rows) }}
+
+{{ scenario_explanation("/cycles/" ~ cycle_id ~ "/outage", hidden, farmer_options, selected, selected_name, explanation) }}
+{% endif %}
+{% endblock %}

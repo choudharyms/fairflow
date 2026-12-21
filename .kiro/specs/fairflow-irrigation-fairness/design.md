@@ -2,7 +2,7 @@
 
 ## Overview
 
-FairFlow is a Python 3.11 library (`fairflow`) with a Streamlit dashboard. The library is a pipeline of small, pure components:
+FairFlow is a Python 3.11 library (`fairflow`) with a FastAPI web application (`fairflow.web`). The web application renders HTML pages on the server, stores its data in SQLite, and calls the library for every calculation. The library is a pipeline of small, pure components:
 
 1. The Network_Generator creates a seeded Farmer_Network.
 2. The Demand_Calculator turns each Farm into a Water_Demand and an Essential_Demand.
@@ -11,6 +11,8 @@ FairFlow is a Python 3.11 library (`fairflow`) with a Streamlit dashboard. The l
 5. The Scenario_Simulator applies Outages and shortages and re-runs steps 3 and 4.
 6. The Allocation_Ledger records every allocation and feeds the Under_Service_Score back into step 3 of the next cycle.
 7. The Comparison_Engine and Explainer read results and produce metrics and plain-language reasons.
+
+The Web_App wraps the pipeline. It keeps Farmers, the Cycle_Config, committed cycles, the ledger, and accounts in the Data_Store, rebuilds library objects from stored rows on each request, and lets signed-in Committee_Members change stored data. What-if scenarios run in memory and are never saved.
 
 ### Key decisions
 
@@ -23,7 +25,13 @@ FairFlow is a Python 3.11 library (`fairflow`) with a Streamlit dashboard. The l
 | Outage recovery | Cancel slots at or after the Outage start, count delivered volume, re-allocate residual demand, append a ledger revision. | No allocation record is lost (Req 7.7). |
 | State | Immutable dataclasses. Scenarios return new results and append to a ledger that the caller passes in. | Easy to compare before and after states and to test as pure functions. |
 | Numeric tolerance | `EPS = 1e-6` cubic metres. Time is minutes as `float`. | Floating point sums need a tolerance in assertions. |
-| Libraries | Python 3.11, Streamlit, pandas, pytest, Hypothesis. | Matches the chosen stack. Hypothesis provides property-based testing. |
+| Libraries | Python 3.11, FastAPI, Uvicorn, Jinja2, python-multipart, itsdangerous, pytest, Hypothesis, httpx. | One Python stack. FastAPI's `TestClient` (httpx) tests pages over HTTP. Hypothesis provides property-based testing. |
+| Web UI | Server-rendered Jinja2 pages with plain HTML forms, one hand-written stylesheet, and server-generated SVG charts. No JavaScript framework and no CDN. | Every page works offline and without JavaScript (Req 11.14, 11.15), and charts can be checked in HTTP tests. |
+| Streamlit dashboard | Removed, together with its tests and the `streamlit`, `pandas`, and `altair` dependencies. | The Web_App replaces it. Two user interfaces would duplicate every feature. |
+| Storage | SQLite through the standard `sqlite3` module, one connection per request, explicit transactions, parameterized queries only. | No server to install. Transactions give all-or-nothing writes (Req 15.4). |
+| Committed cycles | Store a Cycle_Snapshot (Farmers, Cycle_Config, history weighting) and the ledger records. Rebuild allocations and slots by re-running `plan_cycle` on the snapshot and the earlier ledger. | The library is deterministic, so a rebuild reproduces the cycle exactly (Req 15.7) and later Farmer edits cannot change history (Req 14.7). No slot table is needed. |
+| Scenarios | Outage and shortage scenarios run on an in-memory fork of the ledger and are sent as GET query parameters. | Scenarios never change the Data_Store (Req 11.7, 11.8), Visitors can run them, and the result URL can be shared. |
+| Authentication | Username and password accounts, `hashlib.scrypt` hashes, signed session cookies from Starlette's `SessionMiddleware`, and a per-session anti-forgery token on every POST form. Accounts are created from the command line. | Uses only the standard library and Starlette for security code. No self-registration means only people given an account can change data. |
 
 ## Architecture
 
@@ -44,17 +52,38 @@ flowchart TD
     SS --> CMP
     AE --> EXP[Explainer]
     SS --> EXP
-    CMP --> UI[Dashboard]
+    CMP --> UI[Web_App]
     EXP --> UI
     AL --> UI
     SS --> UI
+    UI <-->|farmers, settings, cycles, ledger, users| DS[(Data_Store: SQLite)]
+    BR[Browser] <-->|HTML pages and forms| UI
+```
+
+### Request flow for committing a cycle
+
+```mermaid
+sequenceDiagram
+    participant BR as Browser
+    participant APP as Web_App route
+    participant AUTH as auth
+    participant DS as Data_Store
+    participant LIB as fairflow library
+    BR->>APP: POST /cycles (csrf_token)
+    APP->>AUTH: require_member, check csrf_token
+    AUTH-->>APP: ok, or redirect to /login / 403
+    APP->>DS: BEGIN IMMEDIATE; read farmers, settings, ledger
+    APP->>LIB: plan_cycle(farmers, cfg, ledger, next_cycle_id)
+    LIB-->>APP: CycleResult
+    APP->>DS: insert cycle snapshot and ledger rows; COMMIT
+    APP-->>BR: 303 redirect to /cycles/{cycle_id}
 ```
 
 ### Outage sequence
 
 ```mermaid
 sequenceDiagram
-    participant UI as Dashboard
+    participant UI as Web_App
     participant SS as Scenario_Simulator
     participant AE as Allocation_Engine
     participant SCH as Scheduler
@@ -89,10 +118,25 @@ src/fairflow/
   metrics.py       Comparison_Engine
   explain.py       Explainer
   config.py        default Cycle_Config
-  dashboard.py     Streamlit app
+  web/
+    __init__.py
+    app.py         create_app(settings) and the module-level `app`
+    settings.py    AppSettings read from environment variables
+    store.py       Data_Store: schema, migrations check, typed queries
+    auth.py        password hashing, sessions, csrf, require_member
+    forms.py       form parsing into Farmer and CycleConfig with field errors
+    services.py    commit_cycle, rebuild_cycle, run_outage, run_shortage
+    charts.py      SVG allocation bar chart and slot timeline
+    cli.py         `fairflow-admin create-user` and `init-db`
+    routes/        overview, farmers, cycles, scenarios, history, settings, auth
+    templates/     Jinja2 templates: base.html, one per page, partials/
+    static/        app.css, favicon.svg
 tests/
   strategies.py    Hypothesis strategies
   test_*.py        one module per component
+  web/
+    conftest.py    app and client fixtures on a temporary Data_Store
+    test_*.py      HTTP tests per page group
 ```
 
 ## Components and Interfaces
@@ -317,18 +361,197 @@ def explain(result: CycleResult, scores: Mapping[str, float], cycles_considered:
 
 `history_boost_pct = history_boost × under_service × 100`. The text is built from fixed templates, so identical inputs give identical output. Example text: "Farmer F07 asked for 820 m³ (230 m³ essential). The crop is at mid-season (urgency 1.6). Past cycles left this farmer under-served (score 0.18), raising priority by 36%. Water was limited by the Extraction_Limit, so 540 m³ was granted: 230 m³ essential and 310 m³ beyond it."
 
-### Dashboard (`dashboard.py`)
+### Web_App settings (`web/settings.py`)
 
-A Streamlit app with a sidebar for seed, farmer count, and Cycle_Config, and tabs:
+```python
+@dataclass(frozen=True)
+class AppSettings:
+    db_path: Path              # FAIRFLOW_DB_PATH, default Path("fairflow.db")
+    secret_key: str            # FAIRFLOW_SECRET_KEY
+    https_only: bool = False   # FAIRFLOW_HTTPS_ONLY ("1" or "true")
+    session_hours: int = 8
 
-- **Farmers**: table of land area, crop, Growth_Stage, Position, Water_Demand.
-- **Baseline**: allocation bar chart and a slot timeline (Altair).
-- **Outage**: interval inputs, revised timeline, and the before-and-after comparison.
-- **Shortage**: percentage inputs, revised allocations, and the comparison.
-- **Explain**: Farmer selector that shows the explanation.
-- **History**: ledger table and Under_Service_Score per Farmer.
+def load_settings(env: Mapping[str, str] = os.environ) -> AppSettings
+```
 
-State is kept in `st.session_state`. Each scenario runs on a forked ledger. When a `ValidationError` is raised, the app calls `st.error(message)` and keeps the previous results in session state.
+When `FAIRFLOW_SECRET_KEY` is missing, `load_settings` generates a random key with `secrets.token_urlsafe(32)` and logs a warning that sessions will not survive a restart. The key is never logged.
+
+### Data_Store (`web/store.py`)
+
+SQLite schema, version 1:
+
+```sql
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+-- rows: schema_version = '1', next_farmer_number = '1'
+
+CREATE TABLE farmers (
+  farmer_id TEXT PRIMARY KEY, name TEXT NOT NULL, area_ha REAL NOT NULL,
+  crop TEXT NOT NULL, stage TEXT NOT NULL, soil_moisture REAL NOT NULL,
+  position REAL NOT NULL, conveyance_efficiency REAL NOT NULL);
+
+CREATE TABLE settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1), cycle_days REAL NOT NULL,
+  et0_mm_per_day REAL NOT NULL, available_water REAL NOT NULL,
+  extraction_limit REAL NOT NULL, pump_rate_m3_per_h REAL NOT NULL,
+  daily_windows TEXT NOT NULL);           -- JSON [[360, 600], [1200, 1320]] in minutes of the day
+
+CREATE TABLE cycles (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, cycle_id TEXT NOT NULL UNIQUE,
+  committed_at TEXT NOT NULL, committed_by TEXT NOT NULL,
+  history_boost REAL NOT NULL, config_json TEXT NOT NULL, farmers_json TEXT NOT NULL);
+
+CREATE TABLE ledger_records (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  cycle_id TEXT NOT NULL REFERENCES cycles(cycle_id), revision INTEGER NOT NULL,
+  farmer_id TEXT NOT NULL, demand REAL NOT NULL, essential REAL NOT NULL,
+  allocated REAL NOT NULL, satisfaction REAL NOT NULL,
+  UNIQUE (cycle_id, revision, farmer_id));
+CREATE TRIGGER ledger_no_update BEFORE UPDATE ON ledger_records
+  BEGIN SELECT RAISE(ABORT, 'ledger records are append-only'); END;
+CREATE TRIGGER ledger_no_delete BEFORE DELETE ON ledger_records
+  BEGIN SELECT RAISE(ABORT, 'ledger records are append-only'); END;
+
+CREATE TABLE users (
+  username TEXT PRIMARY KEY, password_hash TEXT NOT NULL, created_at TEXT NOT NULL);
+```
+
+```python
+class Store:
+    def __init__(self, db_path: Path)           # opens, creates schema if new, checks version
+    def transaction(self) -> ContextManager[sqlite3.Connection]   # BEGIN IMMEDIATE ... COMMIT / ROLLBACK
+    # farmers
+    def list_farmers(self) -> list[Farmer]                     # sorted by id
+    def get_farmer(self, farmer_id: str) -> Farmer | None
+    def add_farmer(self, fields: FarmerFields) -> Farmer       # assigns next id, validates first
+    def update_farmer(self, farmer: Farmer) -> None            # validates first, id must exist
+    def delete_farmer(self, farmer_id: str) -> None
+    def load_demo_network(self, seed: int, count: int) -> list[Farmer]   # only when empty
+    # settings
+    def get_config(self) -> CycleConfig
+    def save_config(self, daily: DailySettings) -> CycleConfig           # validates first
+    # cycles and ledger
+    def ledger(self, before_cycle: str | None = None) -> AllocationLedger
+    def list_cycles(self) -> list[CycleSummary]
+    def get_cycle(self, cycle_id: str) -> CycleSnapshot | None
+    def next_cycle_id(self) -> str                              # "C{max seq + 1}"
+    def insert_cycle(self, snapshot: CycleSnapshot, records: Sequence[LedgerRecord]) -> None
+    # users
+    def add_user(self, username: str, password_hash: str) -> None
+    def get_password_hash(self, username: str) -> str | None
+
+class SchemaVersionError(FairFlowError): ...
+```
+
+Rules:
+
+- Identifiers are `F{n:02d}`, where `n` comes from `meta.next_farmer_number` and is incremented in the same transaction. The counter never decreases, so a deleted identifier is never reused (Req 14.6). `load_demo_network` stores the generated Farmers under fresh identifiers from the counter and raises `ValidationError("farmers")` when any Farmer is stored (Req 14.10).
+- Every write method validates with the library (`validate_farmer`, `validate_config`, `validate_windows`) before it opens the transaction, and runs inside `transaction()`, so a failure leaves the database unchanged (Req 15.4).
+- All SQL uses `?` placeholders. Table and column names are constants in the module (Req 15.9).
+- A new file gets the schema, `schema_version = '1'`, and the default Cycle_Config. An existing file with any other `schema_version` raises `SchemaVersionError`, and `create_app` lets it propagate so the server does not start (Req 15.8).
+- `ledger(before_cycle)` builds an `AllocationLedger` from `ledger_records` ordered by `id`, optionally only for cycles with a smaller `seq`. The ledger constructor already accepts a record sequence.
+- Deleting a Farmer removes only the `farmers` row. Ledger rows and snapshots keep the identifier (Req 14.7).
+
+### Authentication (`web/auth.py`)
+
+```python
+def hash_password(password: str) -> str          # "scrypt$16384$8$1$<salt b64>$<hash b64>"
+def verify_password(password: str, encoded: str) -> bool   # hmac.compare_digest
+def current_user(request: Request) -> str | None # None when absent or older than session_hours
+def require_member(request: Request) -> str      # raises LoginRequired -> 303 to /login?next=<path>
+def csrf_token(request: Request) -> str          # creates secrets.token_urlsafe(32) in the session once
+def check_csrf(request: Request, form: FormData) -> None   # raises 403 when missing or different
+def safe_next(target: str | None) -> str         # only paths starting with "/" and not "//"; else "/"
+```
+
+- Hashing uses `hashlib.scrypt(n=2**14, r=8, p=1, dklen=32)` with a 16-byte random salt (Req 16.6).
+- `SessionMiddleware(secret_key, max_age=session_hours*3600, same_site="lax", https_only=settings.https_only)`. The session stores `user` and `signed_in_at`, and `current_user` also rejects sessions older than `session_hours` (Req 16.8, 16.10).
+- Sign-in: when the username is unknown, the route still runs `verify_password` against a fixed dummy hash, so both failures take similar time, and it shows "Incorrect username or password." in both cases (Req 16.5). On success it clears the session, sets the user and a new anti-forgery token, and redirects to `safe_next(next)`.
+- Sign-out is a POST that clears the session (Req 16.7).
+- Every POST route calls `check_csrf` before any other work, including `/login` and `/logout` (Req 16.9). Scenario forms use GET and change nothing.
+
+### Form handling (`web/forms.py`)
+
+```python
+@dataclass(frozen=True)
+class FormResult(Generic[T]):
+    value: T | None
+    errors: Mapping[str, str]        # field name -> message
+    raw: Mapping[str, str]           # submitted strings, re-displayed on error
+
+def parse_farmer_form(form: FormData) -> FormResult[FarmerFields]
+def parse_settings_form(form: FormData) -> FormResult[DailySettings]
+def parse_outage_query(params: QueryParams) -> FormResult[list[Outage]]   # hours -> minutes
+def parse_shortage_query(params: QueryParams) -> FormResult[Shortage]
+```
+
+Parsing turns strings into numbers and reports "must be a number" per field. The library then validates the parsed values, and its `ValidationError.field` selects the input that shows the message. A route that gets errors re-renders the same template with status 422, the submitted values, and the messages (Req 11.11, 14.3, 13.6). Settings times are entered as `HH:MM` pairs, at most four per day, and `daily_windows()` from `config.py` expands them (Req 13.5).
+
+### Services (`web/services.py`)
+
+```python
+def commit_cycle(store: Store, user: str, history_boost: float = 2.0) -> CycleResult
+def rebuild_cycle(store: Store, cycle_id: str) -> CycleResult
+def run_outage(store: Store, cycle_id: str, outages: Sequence[Outage]) -> ScenarioView
+def run_shortage(store: Store, cycle_id: str, shortage: Shortage) -> ScenarioView
+
+@dataclass(frozen=True)
+class ScenarioView:
+    baseline: CycleResult
+    result: CycleResult
+    comparison: Comparison
+    explanations: Mapping[str, Explanation]   # baseline=baseline, so delta_vs_baseline is set
+    changed: bool                             # False when no Outage overlapped a slot
+```
+
+- `commit_cycle` raises `ValidationError("farmers")` when no Farmers are stored (Req 14.11). Inside one transaction it reads the Farmers, the Cycle_Config, and the ledger, calls `plan_cycle` with `next_cycle_id()`, and inserts the snapshot and one ledger row per Farmer (Req 15.6).
+- `rebuild_cycle` calls `plan_cycle(snapshot.farmers, snapshot.config, store.ledger(before_cycle=cycle_id), cycle_id, snapshot.history_boost)` and checks each total against the stored revision-1 record within `EPS`. A mismatch raises `FairFlowError("stored cycle does not match its snapshot")`, which shows an error page instead of wrong numbers (Req 15.7).
+- `run_outage` applies `apply_outages` to the rebuilt cycle on an in-memory ledger holding the records up to and including that cycle. `run_shortage` uses `apply_shortage` with cycle id `"{cycle_id}-shortage"` on the ledger from before the cycle, as the Streamlit dashboard did, so the comparison isolates the supply cut. Neither writes to the Data_Store (Req 11.7, 11.8).
+
+### Charts (`web/charts.py`)
+
+```python
+def allocation_chart(result: CycleResult, names: Mapping[str, str]) -> Markup   # stacked essential/extra bars
+def timeline_chart(result: CycleResult, names: Mapping[str, str],
+                   outages: Sequence[Outage] = ()) -> Markup                    # slots by farmer over hours
+def score_chart(scores: Mapping[str, float], names: Mapping[str, str]) -> Markup
+```
+
+Each function returns an inline `<svg>` with a `viewBox`, so it scales to the container width (Req 11.13). Text is escaped with `markupsafe.escape`. Each chart has a `<title>` and the page shows the same numbers in a table, so the data is readable without the chart.
+
+### Pages and routes (`web/routes/`)
+
+| Method and path | Page or action | Access |
+|---|---|---|
+| `GET /` | Overview: Farmer count, total demand, Capacity, latest cycle Fairness_Index and Head_Tail_Gap, links to next steps | Anyone |
+| `GET /farmers` | Farmers table, Add button, Load demo network form when empty | Anyone |
+| `GET /farmers/new`, `POST /farmers` | Add-farmer form and submit | Committee_Member |
+| `POST /farmers/demo` | Load simulated network (seed, count) | Committee_Member |
+| `GET /farmers/{id}` | Farmer detail: fields, demand, ledger records, score, latest explanation | Anyone |
+| `GET /farmers/{id}/edit`, `POST /farmers/{id}` | Edit form and submit | Committee_Member |
+| `POST /farmers/{id}/advance-stage` | Advance Growth_Stage | Committee_Member |
+| `GET /farmers/{id}/delete`, `POST /farmers/{id}/delete` | Confirmation page and delete | Committee_Member |
+| `GET /cycles` | Committed cycles list and Run cycle button | Anyone (button only for members) |
+| `POST /cycles` | Commit a new cycle, then 303 to its page | Committee_Member |
+| `GET /cycles/{id}` | Allocation chart and table, timeline, binding constraint, explanations | Anyone |
+| `GET /scenarios` | Chooser for the cycle to test; redirects to the latest cycle | Anyone |
+| `GET /cycles/{id}/outage?start=&end=&start2=&end2=&farmer=` | Outage what-if and comparison | Anyone |
+| `GET /cycles/{id}/shortage?available_pct=&extraction_pct=&farmer=` | Shortage what-if and comparison | Anyone |
+| `GET /history` | Ledger records and Under_Service_Scores | Anyone |
+| `GET /settings`, `POST /settings` | Cycle_Config form; read-only for Visitors | Save: Committee_Member |
+| `GET /login`, `POST /login`, `POST /logout` | Sign in and sign out | Anyone |
+| `GET /static/...` | Stylesheet and icon | Anyone |
+
+All successful POSTs answer with `303 See Other` to a GET page, so a browser refresh never repeats an action. Unknown Farmers and cycles give the `404.html` page with status 404 (Req 11.12). Templates use Jinja2 autoescaping. `base.html` holds the navigation bar with the current page marked, the signed-in user or a Sign in link, flash messages stored in the session, and a `<main>` container. `app.css` uses CSS custom properties, a responsive grid that collapses to one column below 720 px, tables that scroll inside their own container, and visible focus outlines.
+
+### Command line (`web/cli.py`)
+
+```
+fairflow-admin init-db [--db PATH]
+fairflow-admin create-user USERNAME [--db PATH]     # prompts for the password twice with getpass
+fairflow-web [--host 127.0.0.1] [--port 8000]        # runs uvicorn on fairflow.web.app:app
+```
+
+`create-user` rejects passwords under 8 characters and existing usernames, prints the error, and exits with status 1 (Req 16.11, 16.12). Both scripts are declared under `[project.scripts]` in `pyproject.toml`.
 
 ### Default Cycle_Config (`config.py`)
 
@@ -382,7 +605,14 @@ The ledger JSON file has the shape `{"version": 1, "records": [{"cycle_id", "rev
 | Capacity zero | Valid. All allocations are zero and `no_water = True`. |
 | Corrupt, truncated, or wrong-version ledger file | `LedgerFormatError`. The in-memory ledger is unchanged. |
 | Before and after contain different Farmers | `ComparisonError`. No comparison is returned. |
-| Any `ValidationError` in the Dashboard | `st.error` shows the message and the previous results stay on screen. |
+| Invalid value in a Web_App form or scenario query | The page is re-rendered with status 422, the submitted values, and the message next to the field. The Data_Store is unchanged. |
+| Unknown Farmer or cycle in a URL | `404.html` with status 404. |
+| Visitor requests a member action | 303 redirect to `/login?next=<path>`. Nothing is changed. |
+| POST without a valid anti-forgery token | Status 403. Nothing is changed. |
+| Wrong username or password | The sign-in form is shown again with one generic message and no session is started. |
+| Data_Store with an unsupported `schema_version` | `SchemaVersionError`. The server does not start. |
+| Stored cycle that does not rebuild to its ledger records | An error page explains that the stored cycle is inconsistent. No numbers are shown for it. |
+| Unexpected exception in a route | A generic `500.html` page. The traceback is logged on the server and not shown to the user. |
 
 All errors derive from `FairFlowError`. Functions validate before they mutate state, so a failed call leaves no partial effects.
 
@@ -390,7 +620,9 @@ All errors derive from `FairFlowError`. Functions validate before they mutate st
 
 - **Property-based tests** use Hypothesis with at least 100 examples per property (`settings(max_examples=200, deadline=None, print_blob=True)` in a shared profile). Hypothesis prints the failing input and a reproduction blob on failure (Req 12.6). One test is written for each correctness property below, tagged with `# Feature: fairflow-irrigation-fairness, Property N: <title>`.
 - **Example tests** cover the edge cases of Req 12.4 (zero Capacity, zero demand, single Farmer, identical Farmers, Capacity above total demand, no Power_Window, Outage covering all remaining time), the catalogue values (Req 2.8), the default config (Req 13.3), the multi-cycle cumulative absolute Head_Tail_Gap comparison (Req 5.10), corrupt ledger files (Req 5.9), invalid Outage intervals (Req 7.9), a stage advance at the final stage (Req 2.7), zero demand when the soil covers evapotranspiration (Req 3.5), a Farmer without ledger records (Req 5.5), a zero pump rate (Req 6.9), zero reduced Capacity (Req 8.8), comparison of different Farmer sets (Req 9.7), the metric fields of Req 9.1, and the text content of explanations (Req 10.5).
-- **Dashboard tests** use `streamlit.testing.v1.AppTest` to check that each tab renders, that an Outage and a shortage run produce a comparison, that selecting a Farmer shows an explanation, and that invalid input shows an error and keeps previous results (Req 11). Chart rendering is not asserted pixel by pixel.
+- **Web_App tests** use FastAPI's `TestClient` against `create_app(AppSettings(db_path=tmp_path / "test.db", secret_key="test"))`, so they never touch the user's database (Req 12.9). Fixtures provide a Visitor client and a signed-in client, and a helper reads the anti-forgery token from a page. Tests cover every page and status code, adding, editing, advancing, and deleting Farmers, field errors, loading the demo network, committing and viewing cycles, Outage and shortage what-ifs, the History page, settings, sign-in and sign-out, session expiry, Visitor redirects, missing or wrong anti-forgery tokens, 404 pages, and restart persistence by opening a second app on the same file (Req 11, 12.8, 13.4 to 13.6, 14, 15, 16). Charts are checked for the presence of an `<svg>` and the Farmer labels, not pixel by pixel.
+- **Store tests** cover schema creation, the unsupported-version check, the append-only triggers, identifier allocation after deletes, and rollback when a write fails partway.
+- **CLI tests** call the `create-user` and `init-db` entry functions with a temporary database and patched `getpass`.
 - **Reference models**: a plain-Python demand formula and a brute-force check of delivered volume are used as independent oracles in the Demand and Outage properties.
 - **Setup**: `pyproject.toml` declares dependencies and `pytest` configuration so that `pytest` runs from the project root after `pip install -e .[dev]` (Req 12.7).
 
@@ -577,3 +809,33 @@ All errors derive from `FairFlowError`. Functions validate before they mutate st
 *For any* baseline and scenario results over the same Farmers, each explanation's `delta_vs_baseline` equals the scenario allocation minus the baseline allocation.
 
 **Validates: Requirements 10.6**
+
+### Property 31: Stored Farmers round trip
+
+*For any* valid Farmer fields, adding them to the Data_Store and reading the Farmer back gives equal fields under a new identifier, and editing a stored Farmer with any other valid fields replaces every field except the identifier. Closing and reopening the Data_Store gives the same Farmers.
+
+**Validates: Requirements 14.1, 14.2, 15.3**
+
+### Property 32: Farmer identifiers are never reused
+
+*For any* sequence of add and delete operations, every identifier the Data_Store assigns is different from every identifier it assigned before, including deleted ones.
+
+**Validates: Requirements 14.6**
+
+### Property 33: Rejected writes leave the Data_Store unchanged
+
+*For any* stored state and any invalid Farmer fields, invalid settings, or edit of a missing Farmer, the write raises a `ValidationError` naming the field and a dump of every table equals the dump taken before the call.
+
+**Validates: Requirements 11.11, 13.6, 14.3, 15.4**
+
+### Property 34: Committed cycles rebuild exactly and history is stable
+
+*For any* sequence of committed cycles with Farmer adds, edits, and deletes between them, the ledger rows of earlier cycles never change, and rebuilding each committed cycle gives allocations equal to its stored ledger records within `EPS`.
+
+**Validates: Requirements 14.7, 15.5, 15.6, 15.7**
+
+### Property 35: Password hashes verify only the original password
+
+*For any* two different passwords `p` and `q`, `verify_password(p, hash_password(p))` is true, `verify_password(q, hash_password(p))` is false, the encoded hash does not contain `p`, and hashing `p` twice gives different encodings.
+
+**Validates: Requirements 16.4, 16.5, 16.6**

@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% from "partials/form_field.html" import field %}
+{% block title %}Farmers{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Farmers</h1>
+  {% if user %}
+  <div class="actions">
+    <a class="button" href="/farmers/new">Add farmer</a>
+  </div>
+  {% endif %}
+</div>
+
+{% if farmers %}
+<p>{{ farmers | length }} Farmers share the water source. Water_Demand uses the stored <a href="/settings">cycle settings</a>.</p>
+<div class="table-wrap">
+  <table>
+    <caption>Stored Farmers</caption>
+    <thead>
+      <tr>
+        <th scope="col">ID</th>
+        <th scope="col">Name</th>
+        <th scope="col" class="num">Land area (ha)</th>
+        <th scope="col">Crop</th>
+        <th scope="col">Growth stage</th>
+        <th scope="col" class="num">Position</th>
+        <th scope="col" class="num">Water_Demand</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for farmer in farmers %}
+      <tr>
+        <td>{{ farmer.farmer_id }}</td>
+        <td><a href="/farmers/{{ farmer.farmer_id }}">{{ farmer.name }}</a></td>
+        <td class="num">{{ farmer.area_ha | num }}</td>
+        <td>{{ farmer.crop | capitalize }}</td>
+        <td>{{ stage_labels.get(farmer.stage, farmer.stage) }}</td>
+        <td class="num">{{ farmer.position | num }}</td>
+        <td class="num">{{ demands[farmer.farmer_id].demand | m3 }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot>
+      <tr>
+        <th scope="row" colspan="6">Total Water_Demand</th>
+        <td class="num">{{ total_demand | m3 }}</td>
+      </tr>
+    </tfoot>
+  </table>
+</div>
+<p class="muted">Position runs from 0 (head-end, closest to the source) to 1 (tail-end).</p>
+{% else %}
+<section class="card">
+  <h2>No Farmers yet</h2>
+  {% if user %}
+  <p>Add Farmers one by one, or load a simulated network of Farmers to try FairFlow.</p>
+  <form method="post" action="/farmers/demo" class="form-stack" novalidate>
+    {% include "partials/csrf.html" %}
+    <fieldset>
+      <legend>Load a simulated network</legend>
+      <div class="form-grid">
+        {{ field("seed", "Seed", demo_values.get("seed"), demo_errors.get("seed"), type="number", hint="The same seed always gives the same network.", attrs={"step": "1", "min": "0"}) }}
+        {{ field("count", "Number of Farmers", demo_values.get("count"), demo_errors.get("count"), type="number", hint="From 10 to " ~ demo_max_count ~ ".", attrs={"step": "1", "min": "10", "max": demo_max_count}) }}
+      </div>
+    </fieldset>
+    <div class="form-actions">
+      <button type="submit" class="button">Load simulated network</button>
+      <a class="button button-secondary" href="/farmers/new">Add a farmer instead</a>
+    </div>
+  </form>
+  {% else %}
+  <p>No Farmers are stored. <a href="{{ login_url }}">Sign in</a> as a committee member to add Farmers or load a simulated network.</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

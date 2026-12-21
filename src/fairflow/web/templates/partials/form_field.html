@@ -1,0 +1,48 @@
+{#
+  Form field macros. Import with:
+    {% from "partials/form_field.html" import field, select_field %}
+
+  field(name, label, value, error, type="text", hint=None, attrs={})
+    A labelled <input>. ``error`` is the message for this field (or None);
+    when set the input gets aria-invalid="true" and the message is linked
+    through aria-describedby. ``attrs`` adds attributes such as
+    {"step": "any", "min": "0", "autocomplete": "username"}.
+
+  select_field(name, label, options, selected, error, hint=None)
+    A labelled <select>. ``options`` is a sequence of (value, label) pairs.
+#}
+{% macro _describedby(name, error, hint) -%}
+  {%- set ids = [] -%}
+  {%- if hint %}{% set _ = ids.append("f-" ~ name ~ "-hint") %}{% endif -%}
+  {%- if error %}{% set _ = ids.append("f-" ~ name ~ "-error") %}{% endif -%}
+  {%- if ids %} aria-describedby="{{ ids | join(' ') }}"{% endif -%}
+  {%- if error %} aria-invalid="true"{% endif -%}
+{%- endmacro %}
+
+{% macro _messages(name, error, hint) -%}
+  {% if hint %}<p class="field-hint" id="f-{{ name }}-hint">{{ hint }}</p>{% endif %}
+  {% if error %}<p class="field-message" id="f-{{ name }}-error">{{ error }}</p>{% endif %}
+{%- endmacro %}
+
+{% macro field(name, label, value="", error=None, type="text", hint=None, attrs={}) -%}
+<div class="field{% if error %} has-error{% endif %}">
+  <label for="f-{{ name }}">{{ label }}</label>
+  <input id="f-{{ name }}" name="{{ name }}" type="{{ type }}"
+    {%- if type != "password" %} value="{{ value if value is not none else '' }}"{% endif %}
+    {%- for key, attr_value in attrs.items() %} {{ key }}="{{ attr_value }}"{% endfor %}
+    {{- _describedby(name, error, hint) }}>
+  {{ _messages(name, error, hint) }}
+</div>
+{%- endmacro %}
+
+{% macro select_field(name, label, options, selected=None, error=None, hint=None) -%}
+<div class="field{% if error %} has-error{% endif %}">
+  <label for="f-{{ name }}">{{ label }}</label>
+  <select id="f-{{ name }}" name="{{ name }}"{{ _describedby(name, error, hint) }}>
+    {% for option_value, option_label in options %}
+    <option value="{{ option_value }}"{% if option_value == selected %} selected{% endif %}>{{ option_label }}</option>
+    {% endfor %}
+  </select>
+  {{ _messages(name, error, hint) }}
+</div>
+{%- endmacro %}

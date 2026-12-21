@@ -1,6 +1,6 @@
 # FairFlow
 
-FairFlow is a simulation of fair irrigation for smallholder farmers who share one water source, such as a community borewell, a micro-reservoir, or a rotational canal. It is a Python 3.11 library with a Streamlit dashboard.
+FairFlow is a simulation of fair irrigation for smallholder farmers who share one water source, such as a community borewell, a micro-reservoir, or a rotational canal. It is a Python 3.11 library with a web app for a water users' committee. The web app keeps farmers, settings, and allocation history in one SQLite file.
 
 ## The problem
 
@@ -29,32 +29,68 @@ In PowerShell and zsh the square brackets need quotes:
 pip install -e ".[dev]"
 ```
 
-The `dev` extra adds pytest and Hypothesis. The runtime dependencies are Streamlit and pandas.
+The runtime dependencies are FastAPI, Uvicorn, Jinja2, python-multipart, and itsdangerous. The `dev` extra adds pytest, Hypothesis, and httpx. Installing the package adds two commands, `fairflow-admin` and `fairflow-web`.
 
-## Run
+## Quick start
 
-Run the test suite from the project root:
+PowerShell:
 
-```bash
-pytest
+```powershell
+pip install -e ".[dev]"
+fairflow-admin init-db
+fairflow-admin create-user alice
+$env:FAIRFLOW_SECRET_KEY = python -c "import secrets; print(secrets.token_urlsafe(32))"
+fairflow-web
 ```
 
-Start the dashboard:
+bash or zsh:
 
 ```bash
-streamlit run src/fairflow/dashboard.py
+pip install -e ".[dev]"
+fairflow-admin init-db
+fairflow-admin create-user alice
+export FAIRFLOW_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+fairflow-web
 ```
 
-The sidebar sets the seed, the farmer count, and the Cycle_Config. The dashboard has six tabs:
+Open http://127.0.0.1:8000, sign in as `alice`, go to the Farmers page, and load a simulated network (pick a seed and 10 or more farmers). Then run a cycle from the Cycles page.
 
-- **Farmers**: area, crop, growth stage, position, and water demand of each farmer.
-- **Baseline**: allocation chart and pump slot timeline.
-- **Outage**: set one or more outage intervals and see the rebuilt schedule and a before-and-after comparison.
-- **Shortage**: set percentage cuts to Available_Water and Extraction_Limit and see the revised allocation and comparison.
-- **Explain**: pick a farmer and read why they received their volume.
-- **History**: ledger records and each farmer's Under_Service_Score.
+### Commands
 
-Scenarios run on a copy of the ledger, so they do not change the baseline. Invalid inputs show an error message and keep the previous results on screen.
+- `fairflow-admin init-db [--db PATH]` creates the database, or opens an existing one and checks its schema version. The web app also creates the file on start if it is missing.
+- `fairflow-admin create-user USERNAME [--db PATH]` asks for the password twice without echoing it and stores a committee member account. The username may use letters, digits, `_`, `.`, and `-` (up to 64 characters). The password must be at least 8 characters. A mismatched or short password, or an existing username, prints an error, exits with status 1, and stores nothing.
+- `fairflow-web [--host 127.0.0.1] [--port 8000] [--reload]` runs the web app with Uvicorn. `--reload` restarts on code changes and is meant for development.
+
+`--db` defaults to `FAIRFLOW_DB_PATH`, or `fairflow.db` in the working directory.
+
+### Environment variables
+
+| Variable | Meaning |
+|---|---|
+| `FAIRFLOW_DB_PATH` | Path of the SQLite database. Default: `fairflow.db` in the working directory. |
+| `FAIRFLOW_SECRET_KEY` | Key that signs session cookies. If it is not set, the app uses a random key and logs a warning, so everyone is signed out when the server restarts. |
+| `FAIRFLOW_HTTPS_ONLY` | Set to `1` or `true` to mark session cookies Secure. Use this when the app is served over HTTPS. |
+
+### Data
+
+The database file holds all data: farmers, the cycle settings, committed cycles, allocation ledger records, and user accounts. Back up that one file to keep everything. Ledger records are append-only; the database rejects any change or deletion of them. Records stay after a farmer is deleted, and a deleted farmer's identifier is never reused.
+
+### Pages
+
+- **Overview**: number of farmers, total water demand, Capacity and the limit that sets it, and the Fairness_Index and Head_Tail_Gap of the latest committed cycle, with links to the next steps.
+- **Farmers**: each farmer with their water demand. Committee members can add, edit, and delete farmers, advance a farmer's growth stage, and load a simulated network when no farmers are stored. Each farmer's page shows the stored fields, demand, ledger records, Under_Service_Score, and the explanation from the latest cycle.
+- **Cycles**: committed cycles, newest first. Committee members can run the next cycle, which allocates water to the stored farmers and records the result.
+- **Cycle page**: summary, allocation chart and table, pump slot timeline and table, and a plain-language explanation for a chosen farmer. A committed cycle is rebuilt from its stored snapshot.
+- **Scenarios**: what-if tests on a committed cycle. The outage page applies one or two power cuts (hours from the cycle start) and shows the rebuilt slots, revised allocations, and a before-and-after comparison. The shortage page cuts Available_Water and Extraction_Limit by percentages and shows the reduced Capacity, each farmer's essential shortfall, and the comparison. Scenario results are never saved.
+- **History**: each farmer's Under_Service_Score as a chart and table, and every ledger record, filterable by cycle and farmer.
+- **Settings**: the cycle settings (cycle length, ET0, Available_Water, Extraction_Limit, pump rate, and daily power windows) with the resulting Delivery_Capacity, Capacity, and total demand. Committee members can edit and save them.
+- **Sign in / Sign out**: the button at the top right of every page.
+
+### Access
+
+Visitors can view every page and run what-if scenarios without signing in. Signed-in committee members can also add, edit, and delete farmers, advance growth stages, load the simulated network, run cycles, and save settings. When a visitor tries one of these actions, the app sends them to the sign-in page.
+
+Accounts are created only from the command line with `fairflow-admin create-user`. Passwords are stored as salted scrypt hashes. A session lasts 8 hours, and every form carries an anti-forgery token.
 
 ## Library usage
 
@@ -200,7 +236,19 @@ The default network (`generate_network(seed, count=12)`) spaces positions evenly
 
 ## Testing
 
-The tests use pytest and Hypothesis. Each property-based test runs 200 generated cases (shared profile in `tests/conftest.py`), and Hypothesis prints the failing input and a reproduction blob when a test fails. The suite checks allocation constraints, essential-first behaviour, order independence, monotonicity, history priority, position neutrality, ledger persistence, schedule validity, outage conservation, shortage behaviour, metric bounds, explanations, and the dashboard (with `streamlit.testing.v1.AppTest`). A multi-cycle test checks that history weighting does not widen the cumulative Head_Tail_Gap compared with running without it.
+Run the whole suite from the project root:
+
+```bash
+pytest
+```
+
+It takes a few minutes because of the property-based tests. To run only the web app tests:
+
+```bash
+pytest tests/web
+```
+
+The tests use pytest and Hypothesis. Each property-based test runs 200 generated cases (shared profile in `tests/conftest.py`), and Hypothesis prints the failing input and a reproduction blob when a test fails. The library tests check allocation constraints, essential-first behaviour, order independence, monotonicity, history priority, position neutrality, ledger persistence, schedule validity, outage conservation, shortage behaviour, metric bounds, and explanations. A multi-cycle test checks that history weighting does not widen the cumulative Head_Tail_Gap compared with running without it. The web tests use FastAPI's `TestClient` with a temporary database and cover the store, password hashing, the commands, access control, and every page.
 
 ## Project layout
 
@@ -221,11 +269,25 @@ src/fairflow/
   scenarios.py   cycles, outages, shortages
   metrics.py     metrics and before-and-after comparison
   explain.py     plain-language explanations
-  dashboard.py   Streamlit app
+  web/
+    app.py       FastAPI app factory
+    settings.py  environment variables
+    store.py     SQLite database
+    auth.py      password hashing, sessions, anti-forgery tokens
+    cli.py       fairflow-admin and fairflow-web commands
+    services.py  cycle commits, rebuilds, and scenarios
+    forms.py     form parsing and validation
+    charts.py    server-rendered SVG charts
+    deps.py      shared request helpers
+    types.py     shared types
+    routes/      one module per page group
+    templates/   Jinja2 templates
+    static/      stylesheet and icon
 tests/
   conftest.py    Hypothesis profile
   strategies.py  shared Hypothesis strategies
   test_*.py      one module per component, plus edge cases and fairness history
+  web/           web app tests
 ```
 
 ## SDG alignment

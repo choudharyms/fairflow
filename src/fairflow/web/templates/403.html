@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Request refused{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>Request refused</h1>
+  <p>The form you sent was missing its security token or the token had expired, so nothing was changed. Go back, reload the page, and try again.</p>
+  <p><a class="button button-secondary" href="/">Go to the Overview</a></p>
+</section>
+{% endblock %}
