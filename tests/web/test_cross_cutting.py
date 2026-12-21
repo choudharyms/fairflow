@@ -24,6 +24,7 @@ from fairflow.web import services
 from fairflow.web.app import create_app
 from fairflow.web.auth import hash_password
 from fairflow.web.forms import settings_form_values
+from fairflow.web.routes import ROUTERS
 from fairflow.web.settings import AppSettings
 from fairflow.web.store import DEFAULT_DAILY_SETTINGS, Store
 
@@ -67,9 +68,16 @@ _CSRF_VALUE_RE = re.compile(r'(name="csrf_token"\s+value=")[^"]+(")')
 
 
 def _routes(method: str) -> list[str]:
-    app = create_app(AppSettings(db_path=Path("unused.db"), secret_key="x"))  # does not open the db
+    # Read the APIRouter objects that create_app includes. Recent FastAPI versions
+    # wrap included routers in objects that are not APIRoute, so app.routes can
+    # no longer be filtered by type.
     return sorted(
-        {r.path for r in app.routes if isinstance(r, APIRoute) and method in r.methods}
+        {
+            r.path
+            for router in ROUTERS
+            for r in router.routes
+            if isinstance(r, APIRoute) and method in r.methods
+        }
     )
 
 

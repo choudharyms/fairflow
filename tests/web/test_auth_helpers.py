@@ -133,28 +133,39 @@ def test_sign_in_and_sign_out(client):
     assert client.get("/whoami").json() == {"user": None}
 
 
+def _fake_auth_clock(monkeypatch, now: float) -> None:
+    """Make ``fairflow.web.auth`` read ``now`` as the current time.
+
+    Only the clock that auth uses is replaced. Patching ``time.time`` globally
+    would also move the test client's cookie jar, which drops the cookie at the
+    faked expiry and sends it again when the clock steps back, so the session
+    would look revived for reasons unrelated to the app.
+    """
+    monkeypatch.setattr(auth, "time", SimpleNamespace(time=lambda: now))
+
+
 def test_session_expires_after_eight_hours(client, monkeypatch):
     now = 1_000_000.0
-    monkeypatch.setattr(auth.time, "time", lambda: now)
+    _fake_auth_clock(monkeypatch, now)
     client.get("/signin/asha")
 
-    monkeypatch.setattr(auth.time, "time", lambda: now + 8 * 3600 - 1)
+    _fake_auth_clock(monkeypatch, now + 8 * 3600 - 1)
     assert client.get("/whoami").json() == {"user": "asha"}
 
-    monkeypatch.setattr(auth.time, "time", lambda: now + 8 * 3600 + 1)
+    _fake_auth_clock(monkeypatch, now + 8 * 3600 + 1)
     assert client.get("/whoami").json() == {"user": None}
 
     # The expired session was cleared, so returning to an earlier time does not revive it.
-    monkeypatch.setattr(auth.time, "time", lambda: now)
+    _fake_auth_clock(monkeypatch, now)
     assert client.get("/whoami").json() == {"user": None}
 
 
 def test_session_hours_read_from_app_settings(monkeypatch):
     client = TestClient(_make_app(session_hours=1))
     now = 2_000_000.0
-    monkeypatch.setattr(auth.time, "time", lambda: now)
+    _fake_auth_clock(monkeypatch, now)
     client.get("/signin/asha")
-    monkeypatch.setattr(auth.time, "time", lambda: now + 3600 + 1)
+    _fake_auth_clock(monkeypatch, now + 3600 + 1)
     assert client.get("/whoami").json() == {"user": None}
 
 
