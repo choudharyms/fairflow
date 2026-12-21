@@ -122,7 +122,7 @@ The implementation is a Python 3.11 library with a Streamlit dashboard. It is ve
 7. WHEN two Farmers differ only in Position and have equal Under_Service_Score, THE Allocation_Engine SHALL allocate the same volume to both Farmers.
 8. WHEN the Allocation_Ledger is saved to a file and loaded again, THE Allocation_Ledger SHALL contain records equal to the records that were saved.
 9. IF a ledger file is corrupt or has an unsupported version, THEN THE Allocation_Ledger SHALL return an error and leave the in-memory ledger unchanged.
-10. WHEN allocation cycles are repeated under constant scarcity on the default simulated Farmer_Network, THE Allocation_Engine SHALL produce a cumulative Head_Tail_Gap no greater than the cumulative Head_Tail_Gap produced when history weighting is disabled.
+10. WHEN allocation cycles are repeated under constant scarcity on the default simulated Farmer_Network, THE Allocation_Engine SHALL produce a cumulative absolute Head_Tail_Gap no greater than the cumulative absolute Head_Tail_Gap produced when history weighting is disabled.
 
 ### Requirement 6: Smart Irrigation Scheduling
 

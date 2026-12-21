@@ -1,0 +1,17 @@
+﻿# Python bytecode and build output
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Test and tool caches
+.pytest_cache/
+.hypothesis/
+
+# Virtual environments
+.venv/
+venv/
+
+# Local Streamlit secrets
+.streamlit/secrets.toml
